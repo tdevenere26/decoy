@@ -1,0 +1,72 @@
+# Decoy - ambiente di laboratorio.
+# Nessuna esca pubblica porte sull'host: si raggiungono solo dalla rete interna decoy-net.
+name: decoy
+
+services:
+
+  # Esca SSH: OpenSSH vero, utenti e file finti.
+  # sshd ascolta SOLO su ssh-backend: dalla rete degli attaccanti si entra solo dal proxy.
+  # Resta anche su decoy-net perché, dagli scenari successivi, chi è dentro l'esca deve poter
+  # proseguire verso le altre esche (pivot), come su una rete vera.
+  ssh-trap:
+    build: traps/ssh
+    image: decoy/ssh-trap
+    hostname: srv-backup-01
+    environment:
+      DECOY_USERS: ${DECOY_USERS:?copia .env.example in .env}
+      SSHD_LISTEN_ADDRESS: ${SSH_TRAP_BACKEND_IP:-10.89.0.2}
+    networks:
+      decoy-net: {}
+      ssh-backend:
+        ipv4_address: ${SSH_TRAP_BACKEND_IP:-10.89.0.2}
+        aliases: [trap-backend]
+
+  # Proxy SSH: per l'attaccante È il server srv-backup-01 sulla porta 22.
+  # Registra tutto fuori dall'esca e inoltra le sessioni su ssh-backend.
+  ssh-proxy:
+    build:
+      context: .
+      dockerfile: ssh-proxy/Dockerfile
+    image: decoy/ssh-proxy
+    environment:
+      TARGET_HOST: trap-backend
+      TARGET_PORT: "22"
+      LISTEN_PORT: "22"
+    volumes:
+      - recordings:/recordings            # montato SOLO qui
+      - proxy-hostkey:/var/lib/ssh-proxy
+    networks:
+      decoy-net:
+        aliases: [srv-backup-01]
+      ssh-backend: {}
+      mgmt-net: {}
+    depends_on: [ssh-trap]
+
+  # Segnaposto sulla rete di gestione, usato solo dai test d'isolamento:
+  # le esche NON devono raggiungerlo. Sarà sostituito dal collettore di Libera.
+  mgmt-canary:
+    image: busybox:1.37
+    command: ["httpd", "-f", "-p", "8080"]
+    networks: [mgmt-net]
+
+  # Attaccante di prova (si avvia solo a richiesta: docker compose run --rm attacker).
+  attacker:
+    build: tests/e2e/attacker
+    image: decoy/attacker
+    profiles: [tools]
+    networks: [decoy-net]
+
+networks:
+  decoy-net:
+    internal: true    # nessuna uscita verso Internet
+  ssh-backend:        # solo proxy <-> esca SSH
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SSH_BACKEND_SUBNET:-10.89.0.0/29}
+  mgmt-net:
+    internal: true
+
+volumes:
+  recordings:
+  proxy-hostkey:
