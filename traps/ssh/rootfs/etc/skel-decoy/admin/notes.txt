@@ -1,0 +1,4 @@
+TODO
+- ruotare le credenziali del DB di produzione (vedi /opt/backup/backup.conf)
+- chiedere a Marco l'accesso al nuovo Gitea
+- il backup del venerdì fallisce se il disco è sopra l'85%

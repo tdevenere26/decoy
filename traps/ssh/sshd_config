@@ -1,0 +1,26 @@
+# Configurazione OpenSSH dell'esca.
+Port 22
+# ListenAddress viene aggiunto da entrypoint.sh (SSHD_LISTEN_ADDRESS): sshd ascolta SOLO sulla
+# rete ssh-backend, così l'esca si raggiunge solo attraverso il proxy che registra.
+
+# Si entra solo con password (quelle vengono date all'attaccante tramite gli honeytoken).
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PubkeyAuthentication no
+PermitRootLogin no
+PermitEmptyPasswords no
+UsePAM yes
+
+# Niente tunnel o forwarding dall'esca: sarebbero canali non registrati.
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+GatewayPorts no
+X11Forwarding no
+PermitTunnel no
+AllowAgentForwarding no
+
+# Log dettagliato su stderr: login riusciti e falliti finiscono in "docker logs".
+LogLevel VERBOSE
+PrintMotd no
+PrintLastLog yes
+Subsystem sftp /usr/lib/openssh/sftp-server

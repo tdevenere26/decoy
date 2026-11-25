@@ -1,0 +1,8 @@
+2026-11-20 02:00:01 backup avviato
+2026-11-20 02:03:47 db-2026-11-20.sql.gz scritto (182 MB)
+2026-11-21 02:00:01 backup avviato
+2026-11-21 02:04:12 db-2026-11-21.sql.gz scritto (183 MB)
+2026-11-22 02:00:01 backup avviato
+2026-11-22 02:00:09 ERRORE: spazio insufficiente su /srv (87%)
+2026-11-23 02:00:01 backup avviato
+2026-11-23 02:03:58 db-2026-11-23.sql.gz scritto (183 MB)
