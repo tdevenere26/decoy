@@ -1,0 +1,22 @@
+{
+  "event_id": "33333333-3333-4333-8333-333333333333",
+  "timestamp_": "2026-11-25T19:15:00Z",
+  "trap_id": "git-decoy-01",
+  "trap_type": "git",
+  "event_type": "honeytoken_used",
+  "session_id": null,
+  "source_ip": "172.28.0.10",
+  "fingerprint": {
+    "user_agent": "git/2.43.0",
+    "ssh_banner": null
+  },
+  "honeytoken": {
+    "token_id": "HT-03",
+    "location": "git-repo:ci-pipeline-secret"
+  },
+  "mitre_technique": "T1552.001",
+  "payload": {
+    "repository": "internal-infra",
+    "action": "clone_and_read_env"
+  }
+}
