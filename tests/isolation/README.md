@@ -10,16 +10,31 @@
 | ssh-trap | ssh-proxy:22 | Sì (effetto collaterale) | stesse reti; il proxy rifiuta forwarding e subsystem | `check.sh` |
 | ssh-proxy | ssh-trap su `ssh-backend`:22 | Sì | inoltro delle sessioni | `check.sh` (controllo positivo), e2e |
 | ssh-proxy | mgmt-net (collettore) | Sì | invio eventi (blocco 3) | `check.sh` (controllo positivo) |
-| ssh-trap / attaccante | mgmt-net (nome e IP) | No | separazione delle reti | `check.sh` |
-| ssh-trap | `/var/run/docker.sock` | No | darebbe il controllo dell'host | `check.sh` |
+| attaccante (decoy-net) | pannello web `intranet.local:80` | Sì | esca web (passo 4) | `check.sh` (controllo positivo), e2e web-db |
+| attaccante (decoy-net) | database esca `db-prod.internal:5432` | Sì | esca DB (passo 7) | `check.sh` (controllo positivo), e2e web-db |
+| web-panel / db-trap | rete `ssh-backend` | No | rete solo proxy-esca SSH | `check.sh` |
+| ssh-trap / web-panel / db-trap / attaccante | mgmt-net (nome e IP) | No | separazione delle reti | `check.sh` |
+| ssh-trap / web-panel / db-trap | `/var/run/docker.sock` | No | darebbe il controllo dell'host | `check.sh` |
 | ssh-trap (anche root) | volume `recordings`, processo del proxy | No | registrazioni fuori dall'esca | `check.sh`, e2e punto 6 |
-| ssh-trap / attaccante | Internet (IP e DNS) | No | RS1 | `check.sh` (sul Mac) |
-| ssh-trap / attaccante | host (`host.docker.internal`, gateway, porte 22/2375/2376) | No | RS7 | `check.sh` (sul Mac) |
+| tutte le esche / attaccante | Internet (IP e DNS) | No | RS1 | `check.sh` (sul Mac) |
+| tutte le esche / attaccante | host (`host.docker.internal`, gateway, porte 22/2375/2376) | No | RS7 | `check.sh` (sul Mac) |
 | attaccante via proxy | port forwarding TCP (locale e remoto), sftp | No | il proxy sta su più reti | `ProxyServerTest` |
 | attaccante via proxy | agent forwarding, X11 | No | rifiutati per configurazione (`setAgentFactory(null)`, `RejectAllForwardingFilter`) | prova manuale con client OpenSSH durante la revisione |
 
 ## Limiti residui da dichiarare
 
+- Il pannello web e il database esca sono sulla stessa rete: il pannello raggiunge il database
+  (serve per funzionare) e quindi chi sfruttasse il pannello potrebbe arrivare al database. È voluto:
+  è la catena dello scenario, e il ruolo `panel_app` ha solo SELECT.
+- Con la password HT-01 l'attaccante entra nel database con `psql` e può azzerare il limite di 30 s
+  sulle query (`SET statement_timeout = 0`): per il ruolo `backup` è solo un valore predefinito. Il
+  danno lo limitano le 3 connessioni al massimo del ruolo, 100 MB di file temporanei per query
+  (`temp_file_limit`, modificabile solo dal superuser) e i limiti di CPU (1), RAM (512 MB) e
+  processi (200) del container `db-trap`. Il pannello invece impone i 5 s da sé (lato JDBC).
+  Il computer resta protetto, ma l'esca no: con `SET work_mem` alto su 3 connessioni l'attaccante
+  può esaurire i 512 MB, PostgreSQL viene riavviato e cadono tutte le connessioni (pannello compreso).
+- Il path traversal del pannello legge qualunque file del container, tranne `/proc`, `/sys`, `/app`
+  e la cartella degli eventi: questi rivelerebbero che è un'esca, e rispondono 404.
 - Un attaccante che diventa root nell'esca può aprire un proprio servizio in ascolto su `decoy-net`:
   da lì in poi il traffico verso quel servizio non passa dal proxy.
 - Dentro l'esca, `SSH_CONNECTION` e "Last login from" mostrano l'IP del proxy, non quello dell'attaccante.

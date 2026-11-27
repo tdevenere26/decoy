@@ -42,6 +42,50 @@ services:
       mgmt-net: {}
     depends_on: [ssh-trap]
 
+  # Database esca: PostgreSQL 17 vero, dati finti. Per chi è su decoy-net si chiama
+  # db-prod.internal (lo stesso nome che compare in backup.conf dell'esca SSH).
+  db-trap:
+    build: traps/db
+    image: decoy/db-trap
+    hostname: db-prod
+    environment:
+      POSTGRES_DB: gestionale
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?copia .env.example in .env}
+      PANEL_DB_PASSWORD: ${PANEL_DB_PASSWORD:?copia .env.example in .env}
+      HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
+    volumes:
+      - db-logs:/var/log/decoy/db          # log JSON di ogni connessione (per Fluent Bit, passo 8)
+    # Con HT-01 l'attaccante usa psql e può azzerare statement_timeout: oltre alle 3 connessioni
+    # del ruolo backup, il danno lo limitano CPU, RAM e processi di questo container.
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 200
+    networks:
+      decoy-net:
+        aliases: [db-prod.internal]
+
+  # Pannello web esca ("Gestionale interno") con SQL injection e path traversal voluti.
+  web-panel:
+    build:
+      context: .
+      dockerfile: traps/web-panel/Dockerfile
+    image: decoy/web-panel
+    hostname: intranet
+    environment:
+      DB_URL: jdbc:postgresql://db-prod.internal:5432/gestionale
+      PANEL_DB_PASSWORD: ${PANEL_DB_PASSWORD:?copia .env.example in .env}
+      HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
+    volumes:
+      - web-logs:/var/log/decoy/web        # eventi JSON lines (per Fluent Bit, passo 8)
+    # un'esca sotto attacco non deve poter consumare le risorse del computer che la ospita
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 300
+    networks:
+      decoy-net:
+        aliases: [intranet.local]
+    depends_on: [db-trap]
+
   # Segnaposto sulla rete di gestione, usato solo dai test d'isolamento:
   # le esche NON devono raggiungerlo. Sarà sostituito dal collettore di Libera.
   mgmt-canary:
@@ -70,3 +114,5 @@ networks:
 volumes:
   recordings:
   proxy-hostkey:
+  db-logs:
+  web-logs:
