@@ -55,6 +55,11 @@ services:
       HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
     volumes:
       - db-logs:/var/log/decoy/db          # log JSON di ogni connessione (per Fluent Bit, passo 8)
+    # Con HT-01 l'attaccante usa psql e può azzerare statement_timeout: oltre alle 3 connessioni
+    # del ruolo backup, il danno lo limitano CPU, RAM e processi di questo container.
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 200
     networks:
       decoy-net:
         aliases: [db-prod.internal]
@@ -72,6 +77,10 @@ services:
       HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
     volumes:
       - web-logs:/var/log/decoy/web        # eventi JSON lines (per Fluent Bit, passo 8)
+    # un'esca sotto attacco non deve poter consumare le risorse del computer che la ospita
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 300
     networks:
       decoy-net:
         aliases: [intranet.local]

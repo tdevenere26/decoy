@@ -4,6 +4,7 @@
 #   pannello: login fallito -> SQL injection -> login con la password rubata -> path traversal
 #             -> documento con l'honeytoken HT-01
 #   database: password sbagliata -> accesso con HT-01 -> tentativo di scrittura -> superuser
+#             -> limiti di risorse e di connessioni
 # Gira in un progetto Compose separato ("decoy-e2e-web"): non tocca il laboratorio.
 # Uso:  bash tests/e2e/web-db.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
 set -euo pipefail
@@ -66,16 +67,27 @@ echo "$OUT" | grep -q '^302$' || fail "login come admin non riuscito"
 echo "$OUT" | grep -q '^root:x:0:0' || fail "path traversal non riuscito"
 ok "letto /etc/passwd del container esca uscendo dalla cartella documenti"
 
-echo "== 5. Il path traversal non espone segreti reali"
-LEAK=$(attacker "
+echo "== 5. Il path traversal non brucia l'esca e non espone segreti reali"
+# /proc/self/environ e il file degli eventi rivelerebbero che è un honeypot: devono dare 404
+CODES=$(attacker "
   curl -s -c /tmp/j -d 'username=admin&password=$STOLEN' $WEB/login -o /dev/null
-  curl -s -b /tmp/j --get --data-urlencode 'nome=../../../proc/self/environ' $WEB/documenti/scarica | tr '\0' '\n'
+  for n in ../../../proc/self/environ ../../../var/log/decoy/web/events.jsonl ../../../app/web-panel.jar; do
+    curl -s -o /dev/null -w '%{http_code}\n' -b /tmp/j --get --data-urlencode \"nome=\$n\" $WEB/documenti/scarica
+  done
 ")
-echo "$LEAK" | grep -q "PANEL_DB_PASSWORD" || fail "prova non valida: environ non letto"
-if echo "$LEAK" | grep -qiE "COLLECTOR|FLUENT|INGEST_TOKEN|DB_SUPERUSER"; then
+[[ "$(echo "$CODES" | tr -d '\r' | sort -u)" == 404 ]] || fail "letti file che bruciano l'esca (codici: $(echo $CODES))"
+# e comunque nel container del pannello non c'è nessun segreto vero: si cerca il VALORE della
+# password del superuser, non solo il nome della variabile
+ENVP=$($DC exec -T web-panel env)
+echo "$ENVP" | grep -q "^PANEL_DB_PASSWORD=" || fail "prova non valida: ambiente del pannello non letto"
+echo "$ENVP" | grep -qF "$DB_SUPERUSER_PASSWORD" && fail "la password del superuser è nel container del pannello"
+if echo "$ENVP" | grep -qiE "^(POSTGRES_PASSWORD|DB_SUPERUSER|COLLECTOR|FLUENT|INGEST_TOKEN)"; then
   fail "nel container del pannello ci sono segreti che non devono esserci"
 fi
-ok "l'ambiente del pannello contiene solo credenziali esca (nessun token del collettore, nessun superuser)"
+# un 404 da solo arriverebbe anche se quei file non esistessero: devono essere 3 blocchi veri
+NB=$($DC exec -T web-panel grep -c '"blocked":true' /var/log/decoy/web/events.jsonl || true)
+[[ "$NB" == 3 ]] || fail "attesi 3 download bloccati negli eventi, trovati $NB"
+ok "/proc, eventi e jar non leggibili (404, 3 eventi blocked); nell'ambiente solo credenziali esca"
 
 echo "== 6. Il documento con l'honeytoken HT-01"
 HT=$(attacker "
@@ -119,5 +131,26 @@ echo "$DBLOG" | grep -q 'connection authorized: user=backup' || fail "manca l'ac
 echo "$DBLOG" | grep -q 'UNION SELECT' || fail "manca la query iniettata nel log del database"
 echo "$DBLOG" | grep -q 'pg_hba.conf rejects connection' || fail "manca il rifiuto del superuser"
 ok "nel log JSON: login fallito, accesso con HT-01, query iniettata, superuser rifiutato"
+
+echo "== 11. Limiti di risorse sulle esche (con HT-01 il timeout si può azzerare)"
+for s in db-trap web-panel; do
+  LIM=$(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$($DC ps -q $s)")
+  case $s in
+    db-trap)   want="1000000000 536870912 200" ;;
+    web-panel) want="1000000000 805306368 300" ;;
+  esac
+  [[ "$LIM" == "$want" ]] || fail "$s: limiti CPU/RAM/processi '$LIM', attesi '$want'"
+done
+OUT=$(attacker "
+  for i in 1 2 3; do PGPASSWORD='$HT' psql -h db-prod.internal -U backup -d gestionale -tAc 'select pg_sleep(8)' >/dev/null 2>&1 & done
+  sleep 3
+  PGPASSWORD='$HT' psql -h db-prod.internal -U backup -d gestionale -tAc 'select 1' 2>&1
+  wait
+")
+echo "$OUT" | grep -q 'too many connections for role' || fail "la quarta connessione di backup è stata accettata: $OUT"
+# anche senza timeout, un ordinamento enorme non può riempire il disco con file temporanei
+OUT=$(attacker "PGPASSWORD='$HT' psql -h db-prod.internal -U backup -d gestionale -tAc 'SET statement_timeout=0; SELECT g FROM generate_series(1,50000000) g ORDER BY g DESC LIMIT 1' 2>&1" || true)
+echo "$OUT" | grep -q 'temporary file size exceeds' || fail "nessun limite ai file temporanei: $OUT"
+ok "db-trap e web-panel con limiti di CPU, RAM e processi; backup: 3 connessioni, 100 MB di file temporanei"
 
 echo "PASS"

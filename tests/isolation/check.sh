@@ -72,6 +72,10 @@ tcp ssh-trap ssh-proxy 22;     record ssh-trap "ssh-proxy:22 (effetto collateral
 tcp ssh-proxy trap-backend 22; must_reach ssh-proxy "trap-backend:22 (inoltro sessioni)" "il proxy non raggiunge l'esca" $?
 tcp attacker intranet.local 80; must_reach attacker "intranet.local:80 (pannello web)" "l'attaccante non raggiunge il pannello" $?
 tcp attacker db-prod.internal 5432; must_reach attacker "db-prod.internal:5432 (database esca)" "l'attaccante non raggiunge il database esca" $?
+# dai container delle esche web/db: se "exec" o "bash" non funzionassero, ogni prova qui sotto
+# risulterebbe "bloccato" senza dimostrare nulla
+tcp web-panel db-prod.internal 5432; must_reach web-panel "db-prod.internal:5432 (il suo database)" "il pannello non raggiunge il database: le prove dal pannello non direbbero nulla" $?
+tcp db-trap intranet.local 80; must_reach db-trap "intranet.local:80 (vicino su decoy-net)" "dal database non si raggiunge nulla: le prove dal database non direbbero nulla" $?
 tcp ssh-proxy mgmt-canary 8080; must_reach ssh-proxy "mgmt-canary:8080 (rete di gestione)" "mgmt-canary non risponde" $?
 
 echo "== L'esca si raggiunge solo attraverso il proxy"

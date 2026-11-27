@@ -39,7 +39,7 @@ class LoginController {
                 String.class, username, password);
         if (roles.isEmpty()) {
             // la password tentata NON va nell'evento (come nel proxy SSH)
-            events.write(TrapEvent.LOGIN_FAILED, req.getRemoteAddr(), Map.of("username", username));
+            events.write(TrapEvent.LOGIN_FAILED, req, Map.of("username", username));
             model.addAttribute("errore", "Credenziali non valide");
             return "login";
         }
@@ -50,7 +50,7 @@ class LoginController {
         HttpSession s = req.getSession(true);
         s.setAttribute(LoginRequired.SESSION_USER, username);
         s.setAttribute("ruolo", roles.get(0));
-        events.write(TrapEvent.LOGIN_SUCCESS, req.getRemoteAddr(),
+        events.write(TrapEvent.LOGIN_SUCCESS, req,
                 Map.of("username", username, "ruolo", roles.get(0)));
         return "redirect:/";
     }
@@ -59,7 +59,7 @@ class LoginController {
     String logout(HttpServletRequest req) {
         HttpSession s = req.getSession(false);
         if (s != null) {
-            events.write(TrapEvent.LOGOUT, req.getRemoteAddr(),
+            events.write(TrapEvent.LOGOUT, req,
                     Map.of("username", String.valueOf(s.getAttribute(LoginRequired.SESSION_USER))));
             s.invalidate();
         }

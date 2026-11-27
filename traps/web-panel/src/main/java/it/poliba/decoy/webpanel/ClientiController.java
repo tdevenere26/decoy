@@ -47,7 +47,7 @@ class ClientiController {
             ev.put("error", e.getMostSpecificCause().getClass().getSimpleName());
         }
         model.addAttribute("q", q);
-        events.write(TrapEvent.SEARCH, req.getRemoteAddr(), ev);
+        events.write(TrapEvent.SEARCH, req, ev);
         return "clienti";
     }
 }

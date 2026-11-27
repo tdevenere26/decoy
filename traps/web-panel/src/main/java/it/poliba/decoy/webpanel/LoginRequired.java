@@ -2,6 +2,7 @@ package it.poliba.decoy.webpanel;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -23,8 +24,13 @@ class LoginRequired implements HandlerInterceptor {
         if (session != null && session.getAttribute(SESSION_USER) != null) {
             return true;
         }
-        events.write(TrapEvent.ACCESS_DENIED, req.getRemoteAddr(),
-                Map.of("path", req.getRequestURI()));
+        // anche il payload: uno scanner può attaccare (SQL injection, path traversal) senza login
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("path", req.getRequestURI());
+        if (req.getQueryString() != null) {
+            ev.put("query", req.getQueryString());
+        }
+        events.write(TrapEvent.ACCESS_DENIED, req, ev);
         res.sendRedirect("/login");
         return false;
     }

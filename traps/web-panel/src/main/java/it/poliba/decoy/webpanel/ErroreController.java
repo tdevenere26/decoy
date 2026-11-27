@@ -2,6 +2,7 @@ package it.poliba.decoy.webpanel;
 
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.boot.webmvc.error.ErrorController;
 import org.springframework.http.HttpStatus;
@@ -33,8 +34,16 @@ class ErroreController implements ErrorController {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
         }
         if (status == HttpStatus.NOT_FOUND) {
-            events.write(TrapEvent.PAGE_NOT_FOUND, req.getRemoteAddr(), Map.of("path",
-                    String.valueOf(req.getAttribute(RequestDispatcher.ERROR_REQUEST_URI))));
+            Map<String, Object> ev = new LinkedHashMap<>();
+            ev.put("path", String.valueOf(req.getAttribute(RequestDispatcher.ERROR_REQUEST_URI)));
+            Object q = req.getAttribute(RequestDispatcher.ERROR_QUERY_STRING);
+            if (q == null) {
+                q = req.getQueryString();
+            }
+            if (q != null) {
+                ev.put("query", q);
+            }
+            events.write(TrapEvent.PAGE_NOT_FOUND, req, ev);
         }
         ModelAndView mv = new ModelAndView("error");
         mv.setStatus(status);

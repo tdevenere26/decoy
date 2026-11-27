@@ -16,4 +16,6 @@ COPY --from=build /src/traps/web-panel/target/web-panel.jar /app/web-panel.jar
 COPY traps/web-panel/documenti/ /srv/documenti/
 USER webpanel
 EXPOSE 80
-ENTRYPOINT ["java", "-jar", "/app/web-panel.jar"]
+# -XX:-UsePerfData: niente /tmp/hsperfdata_*, che il path traversal leggerebbe (riga di comando
+# della JVM: rivelerebbe com'è fatta l'esca)
+ENTRYPOINT ["java", "-XX:-UsePerfData", "-jar", "/app/web-panel.jar"]

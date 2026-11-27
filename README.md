@@ -9,6 +9,18 @@ Sistema di deception per il rilevamento delle intrusioni (Ingegneria del Softwar
 
 Maven non va installato: si usa il wrapper `./mvnw`.
 
+## Prima di partire: il file `.env`
+```bash
+cp .env.example .env    # la prima volta; poi cambia le password
+```
+Il file `.env` non va su Git. **Dopo ogni `git pull` confronta il tuo `.env` con `.env.example`**:
+se sono comparse variabili nuove (per esempio quelle del database esca), aggiungile, altrimenti
+`docker compose` si ferma con il messaggio "copia .env.example in .env".
+
+`./mvnw verify` ha bisogno di Docker acceso: i test del pannello web avviano un PostgreSQL vero.
+Con Docker spento i test **falliscono** (non vengono saltati): è voluto, così un `BUILD SUCCESS`
+vuol dire sempre che i test sono stati eseguiti davvero.
+
 ## Comandi principali
 ```bash
 ./mvnw verify                          # compila e lancia i test Java (serve Docker acceso)
