@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="it">
+<head><meta charset="utf-8"><title>Gestionale - Accesso</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="box">
+  <h1>Gestionale interno</h1>
+  <p>Ufficio amministrazione - accesso riservato al personale.</p>
+  <p class="err" th:if="${errore}" th:text="${errore}"></p>
+  <form method="post" action="/login">
+    <label>Utente<input name="username" autocomplete="username"></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password"></label>
+    <button type="submit">Accedi</button>
+  </form>
+</main>
+<footer>Gestionale v3.2.1 - per assistenza: interno 214</footer>
+</body></html>

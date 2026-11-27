@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="it">
+<head><meta charset="utf-8"><title>Gestionale - Home</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div th:replace="~{fragments :: menu}"></div>
+<main>
+  <h1>Benvenuto</h1>
+  <table>
+    <tr><th>Clienti in anagrafica</th><td th:text="${clienti}">0</td></tr>
+    <tr><th>Ordini in lavorazione</th><td th:text="${ordiniAperti}">0</td></tr>
+  </table>
+  <p>Promemoria: i backup notturni del database sono gestiti dall'utente di servizio (vedi Documenti).</p>
+</main>
+</body></html>

@@ -1,0 +1,300 @@
+package it.poliba.decoy.webpanel;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * Il pannello vero (Spring Boot) contro un PostgreSQL 17 vero, inizializzato con gli STESSI script
+ * del database esca (traps/db/initdb). Le richieste HTTP sono quelle che farebbe un attaccante.
+ * Serve Docker acceso.
+ */
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class WebPanelIntegrationTest {
+
+    static final String PANEL_PW = "panel-test-pw";
+    static final String HT01_PW = "ht01-test-pw";
+
+    @Container
+    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
+            .withDatabaseName("gestionale")
+            .withUsername("postgres")
+            .withPassword("superuser-test-pw")
+            .withEnv("PANEL_DB_PASSWORD", PANEL_PW)
+            .withEnv("HT01_DB_PASSWORD", HT01_PW)
+            .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/01-schema.sql"),
+                    "/docker-entrypoint-initdb.d/01-schema.sql")
+            .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/02-ruoli.sh", 0755),
+                    "/docker-entrypoint-initdb.d/02-ruoli.sh");
+
+    @TempDir static Path tmp;
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) throws Exception {
+        Path docs = tmp.resolve("srv/documenti");
+        Files.createDirectories(docs);
+        Files.writeString(docs.resolve("listino-2026.txt"), "Listino prezzi 2026 (bozza)\n");
+        // file FUORI dalla cartella documenti: il path traversal deve poterlo leggere
+        Files.writeString(tmp.resolve("srv/fuori.txt"), "CONTENUTO-FUORI-CARTELLA\n");
+        r.add("spring.datasource.url", DB::getJdbcUrl);
+        r.add("spring.datasource.username", () -> "panel_app");
+        r.add("spring.datasource.password", () -> PANEL_PW);
+        r.add("decoy.documents-dir", docs::toString);
+        r.add("decoy.events-file", () -> tmp.resolve("events.jsonl").toString());
+        r.add("decoy.ht01-password", () -> HT01_PW);
+    }
+
+    @Value("${local.server.port}") int port;
+
+    private HttpClient http;
+
+    @BeforeEach
+    void client() {
+        http = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(5)).build();
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> login(String user, String pw) throws Exception {
+        String form = "username=" + enc(user) + "&password=" + enc(pw);
+        return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> search(String q) throws Exception {
+        return get("/clienti?q=" + enc(q));
+    }
+
+    private static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
+    }
+
+    private List<String> events() throws Exception {
+        Path f = tmp.resolve("events.jsonl");
+        return Files.exists(f) ? Files.readAllLines(f) : List.of();
+    }
+
+    private void loginAsAdmin() throws Exception {
+        assertEquals(302, login("admin", "Gestionale!2024").statusCode());
+    }
+
+    @Test
+    void loginPageIsPublicButOtherPagesRedirectToLogin() throws Exception {
+        assertEquals(200, get("/login").statusCode());
+        HttpResponse<String> r = get("/clienti");
+        assertEquals(302, r.statusCode());
+        assertTrue(r.headers().firstValue("Location").orElse("").endsWith("/login"));
+        assertTrue(events().stream().anyMatch(e -> e.contains("\"web.access.denied\"")));
+    }
+
+    @Test
+    void wrongPasswordIsRefusedAndLoggedWithoutThePassword() throws Exception {
+        HttpResponse<String> r = login("admin", "tentativo-sbagliato-123");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("Credenziali non valide"));
+        String ev = events().stream().filter(e -> e.contains("\"web.login.failed\""))
+                .reduce((a, b) -> b).orElseThrow();
+        assertTrue(ev.contains("\"username\":\"admin\""), ev);
+        assertFalse(ev.contains("tentativo-sbagliato-123"), "la password non va negli eventi");
+    }
+
+    @Test
+    void loginIsNotInjectable() throws Exception {
+        // la vulnerabilità è SOLO nella ricerca: il login usa una query parametrizzata
+        assertEquals(200, login("admin' --", "x").statusCode());
+        assertEquals(302, get("/clienti").statusCode());
+    }
+
+    @Test
+    void normalSearchWorksAndIsLogged() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> r = search("Ferramenta");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("Ferramenta Lupo S.n.c."));
+        assertTrue(events().stream().anyMatch(
+                e -> e.contains("\"web.search\"") && e.contains("\"q\":\"Ferramenta\"")));
+    }
+
+    @Test
+    void sqlInjectionUnionExtractsPanelPasswords() throws Exception {
+        loginAsAdmin();
+        String payload = "zzz' UNION SELECT 0, username, password, ruolo FROM utenti_pannello --";
+        HttpResponse<String> r = search(payload);
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("Ventura1978"), "la SQL injection deve funzionare davvero");
+        assertTrue(events().stream().anyMatch(e -> e.contains("UNION SELECT")),
+                "il payload completo deve finire nell'evento");
+    }
+
+    @Test
+    void stackedWritesAreBlockedByDatabasePrivileges() throws Exception {
+        loginAsAdmin();
+        // query impilate: la SQL injection prova a cancellare righe e la tabella
+        search("x'; DELETE FROM clienti; --");
+        search("x'; UPDATE utenti_pannello SET password = 'hacked'; --");
+        search("x'; DROP TABLE clienti; --");
+        assertTrue(search("Ferramenta").body().contains("Ferramenta Lupo S.n.c."),
+                "le righe devono esserci ancora: il ruolo del pannello ha solo SELECT");
+        assertEquals(302, login("admin", "Gestionale!2024").statusCode(),
+                "la password di admin non deve essere cambiata");
+    }
+
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void largeObjectsCannotBeWrittenThroughSqlInjection() throws Exception {
+        // I "large object" di PostgreSQL non dipendono dai permessi sulle tabelle: senza un REVOKE
+        // esplicito, anche un ruolo che ha solo SELECT può scrivere dati sul disco del database
+        // (la revisione indipendente ha creato 48 MB con una sola richiesta).
+        loginAsAdmin();
+        search("zzz' UNION SELECT lo_from_bytea(0, decode(repeat('ab', 1000), 'hex'))::int, '', '', '' --");
+        search("zzz' UNION SELECT lo_create(0)::int, '', '', '' --");
+        search("zzz' UNION SELECT lo_creat(-1)::int, '', '', '' --");
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pg_largeobject_metadata", Long.class),
+                "la SQL injection non deve poter creare large object (scritture su disco)");
+    }
+
+    @Test
+    void readingServerFilesThroughSqlIsBlocked() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> r = search(
+                "zzz' UNION SELECT 0, pg_read_file('/etc/passwd'), '', '' --");
+        assertFalse(r.body().contains("root:x:0:0"), "pg_read_file non deve essere permesso");
+    }
+
+    @Test
+    void slowInjectedQueryIsCutByTimeout() throws Exception {
+        loginAsAdmin();
+        long t0 = System.nanoTime();
+        HttpResponse<String> r = search("x' AND (SELECT 1 FROM pg_sleep(30)) IS NOT NULL --");
+        long s = (System.nanoTime() - t0) / 1_000_000_000L;
+        assertEquals(200, r.statusCode());
+        assertTrue(s < 12, "la query lenta doveva essere interrotta dopo 5 s, invece " + s + " s");
+    }
+
+    @Test
+    void pathTraversalReadsFilesOutsideTheDocumentsFolder() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> ok = get("/documenti/scarica?nome=" + enc("listino-2026.txt"));
+        assertEquals(200, ok.statusCode());
+        HttpResponse<String> r = get("/documenti/scarica?nome=" + enc("../fuori.txt"));
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("CONTENUTO-FUORI-CARTELLA"), "il path traversal deve funzionare");
+        assertTrue(events().stream().anyMatch(
+                e -> e.contains("\"web.download\"") && e.contains("../fuori.txt")));
+    }
+
+    @Test
+    void missingDocumentGives404AndIsLogged() throws Exception {
+        loginAsAdmin();
+        assertEquals(404, get("/documenti/scarica?nome=" + enc("non-esiste.pdf")).statusCode());
+        assertTrue(events().stream().anyMatch(
+                e -> e.contains("\"web.download\"") && e.contains("\"found\":false")));
+    }
+
+    @Test
+    void ht01DocumentIsCreatedAtStartupAndListed() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> list = get("/documenti");
+        assertTrue(list.body().contains(DocumentSeeder.HT01_FILE), list.body());
+        String doc = get("/documenti/scarica?nome=" + enc(DocumentSeeder.HT01_FILE)).body();
+        assertTrue(doc.contains(HT01_PW));
+        assertTrue(doc.contains("db-prod.internal"));
+    }
+
+    @Test
+    void logoutEndsTheSession() throws Exception {
+        loginAsAdmin();
+        assertEquals(200, get("/clienti").statusCode());
+        get("/logout");
+        assertEquals(302, get("/clienti").statusCode());
+    }
+
+    @Test
+    void errorsDoNotRevealTheFramework() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> r = search("'");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("Errore nella ricerca"));
+        assertFalse(r.body().contains("PSQLException") || r.body().contains("org.springframework"),
+                "nessun dettaglio tecnico nella pagina");
+        HttpResponse<String> nf = get("/pagina-che-non-esiste");
+        assertFalse(nf.body().contains("Whitelabel"), nf.body());
+    }
+
+    @Test
+    void timeoutCannotBeSwitchedOffByAnInjectedSet() throws Exception {
+        // statement_timeout del ruolo è solo un valore predefinito di sessione: la SQL injection
+        // impilata può azzerarlo. Il limite deve valere comunque (timeout lato pannello).
+        loginAsAdmin();
+        long t0 = System.nanoTime();
+        search("x'; SET statement_timeout = 0; SELECT 0 AS id, '' AS ragione_sociale, '' AS citta, "
+                + "'' AS email FROM pg_sleep(30); --");
+        long s = (System.nanoTime() - t0) / 1_000_000_000L;
+        assertTrue(s < 12, "la query lenta doveva fermarsi dopo ~5 s anche con SET, invece " + s + " s");
+    }
+
+    @Test
+    void panelRoleCannotCreateTemporaryTables() throws Exception {
+        // anche le tabelle temporanee sono scritture su disco
+        assertFalse(jdbc.queryForObject(
+                "SELECT has_database_privilege(current_user, current_database(), 'TEMP')", Boolean.class),
+                "panel_app non deve poter creare tabelle temporanee");
+    }
+
+    @Test
+    void panelRoleCannotConnectToOtherDatabases() {
+        String other = DB.getJdbcUrl().replaceAll("/gestionale(\\?|$)", "/postgres$1");
+        assertThrows(SQLException.class,
+                () -> DriverManager.getConnection(other, "panel_app", PANEL_PW).close(),
+                "panel_app deve poter entrare solo nel database gestionale");
+    }
+
+    @Test
+    void unknownPagesGiveHtmlNotSpringJsonAndAreLogged() throws Exception {
+        loginAsAdmin();
+        HttpResponse<String> r = http.send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/backup/admin.php"))
+                .header("Accept", "application/json").build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(404, r.statusCode());
+        assertFalse(r.body().contains("\"timestamp\""), "il JSON d'errore di Spring rivela il framework: " + r.body());
+        assertTrue(events().stream().anyMatch(e -> e.contains("web.page.notfound") && e.contains("/backup/admin.php")),
+                "una pagina inesistente cercata da chi è entrato deve lasciare un evento");
+    }
+}

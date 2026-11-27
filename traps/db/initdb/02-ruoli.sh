@@ -1,0 +1,59 @@
+#!/bin/bash
+# Crea i ruoli del database esca. Le password arrivano dalle variabili d'ambiente:
+#   PANEL_DB_PASSWORD  - ruolo usato dal pannello web (quello che la SQL injection "eredita")
+#   HT01_DB_PASSWORD   - ruolo "backup": la sua password è l'honeytoken HT-01, scritto in un
+#                        documento del pannello. Se qualcuno la usa, il log lo mostra.
+set -euo pipefail
+: "${PANEL_DB_PASSWORD:?PANEL_DB_PASSWORD mancante}"
+: "${HT01_DB_PASSWORD:?HT01_DB_PASSWORD mancante}"
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+     -v panel_pw="$PANEL_DB_PASSWORD" -v ht01_pw="$HT01_DB_PASSWORD" <<'SQL'
+-- Il pannello: solo lettura, nessun privilegio speciale.
+CREATE ROLE panel_app LOGIN PASSWORD :'panel_pw'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT CONNECT ON DATABASE gestionale TO panel_app;
+GRANT USAGE ON SCHEMA public TO panel_app;
+GRANT SELECT ON clienti, ordini, utenti_pannello TO panel_app;
+-- una query lenta iniettata (pg_sleep) viene interrotta dopo 5 secondi
+ALTER ROLE panel_app SET statement_timeout = '5s';
+-- ogni query del pannello finisce nel log: anche quelle iniettate
+ALTER ROLE panel_app SET log_statement = 'all';
+
+-- Il ruolo dell'honeytoken HT-01: legge clienti e ordini, come un vero utente di backup.
+CREATE ROLE backup LOGIN PASSWORD :'ht01_pw'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT CONNECT ON DATABASE gestionale TO backup;
+GRANT USAGE ON SCHEMA public TO backup;
+GRANT SELECT ON clienti, ordini TO backup;
+ALTER ROLE backup SET statement_timeout = '30s';
+ALTER ROLE backup SET log_statement = 'all';
+
+-- Nessuno, oltre al proprietario, può creare oggetti nello schema.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
+-- Anche le tabelle temporanee sono scritture su disco: nessuno le può creare in gestionale.
+-- E nessuno, oltre al superuser, può entrare negli altri database (dove TEMP è concesso a tutti).
+REVOKE TEMPORARY ON DATABASE gestionale FROM PUBLIC;
+REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
+
+-- I "large object" non dipendono dai permessi sulle tabelle: di default chiunque può crearli.
+-- Senza questo blocco, la SQL injection (che ha solo SELECT) potrebbe scrivere sul disco
+-- dell'esca fino a riempirlo. Si tolgono le funzioni di scrittura a tutti tranne il superuser.
+REVOKE EXECUTE ON FUNCTION
+    lo_from_bytea(oid, bytea), lo_create(oid), lo_creat(integer),
+    lo_import(text), lo_import(text, oid),
+    lowrite(integer, bytea), lo_put(oid, bigint, bytea)
+FROM PUBLIC;
+SQL
+
+# Accessi da rete: il superuser "postgres" non può entrare dalla rete (solo dall'interno del
+# container). Tutti gli altri devono dare la password; i tentativi falliti finiscono nel log.
+cat > "$PGDATA/pg_hba.conf" <<'HBA'
+# TYPE  DATABASE  USER      ADDRESS  METHOD
+local   all       postgres           trust
+local   all       all                scram-sha-256
+host    all       postgres  all      reject
+host    all       all       all      scram-sha-256
+HBA

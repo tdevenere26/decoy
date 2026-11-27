@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="it">
+<head><meta charset="utf-8"><title>Gestionale - Documenti</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div th:replace="~{fragments :: menu}"></div>
+<main>
+  <h1>Archivio documenti</h1>
+  <ul>
+    <li th:each="f : ${files}"><a th:href="@{/documenti/scarica(nome=${f})}" th:text="${f}"></a></li>
+  </ul>
+</main>
+</body></html>
