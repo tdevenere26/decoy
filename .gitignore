@@ -7,3 +7,6 @@ target/
 .env
 recordings/
 
+
+# reperti salvati da scripts/reset-esche.sh (contengono dati degli attacchi)
+evidenze/
