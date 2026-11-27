@@ -68,6 +68,11 @@ echo "  mgmt-canary=$CANARY_IP  ssh-trap(backend)=$TRAP_BACKEND_IP  gateway deco
 
 echo "== Controlli positivi"
 tcp attacker srv-backup-01 22; must_reach attacker "srv-backup-01:22 (proxy, ingresso previsto)" "l'attaccante non raggiunge il proxy" $?
+# srv-backup-01 deve indicare SOLO il proxy: se risolvesse anche all'esca (per esempio con
+# "hostname: srv-backup-01" sull'esca), metà delle connessioni finirebbero rifiutate
+PROXY_IP=$(ip_on ssh-proxy "${PROJECT}_decoy-net")
+ADDRS=$(in_ctr attacker "getent ahostsv4 srv-backup-01 | awk '{print \$1}' | sort -u" 2>/dev/null | tr '\n' ' ' | xargs)
+[[ -n "$PROXY_IP" && "$ADDRS" == "$PROXY_IP" ]]; record attacker "nome srv-backup-01 = solo il proxy ($ADDRS)" raggiunto $?
 tcp ssh-trap ssh-proxy 22;     record ssh-trap "ssh-proxy:22 (effetto collaterale)" raggiunto $?
 tcp ssh-proxy trap-backend 22; must_reach ssh-proxy "trap-backend:22 (inoltro sessioni)" "il proxy non raggiunge l'esca" $?
 tcp attacker intranet.local 80; must_reach attacker "intranet.local:80 (pannello web)" "l'attaccante non raggiunge il pannello" $?

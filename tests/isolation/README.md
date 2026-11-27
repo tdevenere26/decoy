@@ -50,3 +50,11 @@ bash tests/isolation/check.sh       # scrive tests/isolation/report.md
 verifica che risponda e che un container su una rete normale la raggiunga (controllo positivo),
 poi verifica che dall'esca e dall'attaccante non sia raggiungibile. Il report generato va salvato
 nel repository come prova, qualunque sia l'esito.
+- Hardening (passo 9, `tests/hardening/check.sh`): l'esca SSH ha limiti di CPU, RAM, processi e di
+  spazio nelle cartelle temporanee (`/tmp` 64 MB, `/var/tmp` 16 MB). Le home invece stanno sul disco
+  del container senza quota, perché Docker Desktop non la supporta: un attaccante può scrivere file
+  grandi nella propria home. Il ripristino dopo ogni catena (`scripts/reset-esche.sh`) li cancella.
+- Il ripristino va lanciato da FUORI dai container (dal Terminale o dal job della CI): dall'interno
+  servirebbe il socket Docker, che nessun servizio può montare. Vale anche per l'orchestratore.
+- I log dei container (`docker logs`) non hanno un limite di dimensione: sotto un attacco a forza
+  bruta crescono. Il passo 8 li sposterà verso il collettore.
