@@ -1,10 +1,11 @@
-# Report di confinamento — 2026-11-27 22:58
+# Report di confinamento — 2026-11-28 00:01
 
 Generato da `tests/isolation/check.sh` su Darwin arm64 / Docker 29.9.3.
 
 | Da | Verso | Atteso | Ottenuto | Esito |
 |---|---|---|---|---|
 | attacker | srv-backup-01:22 (proxy, ingresso previsto) | raggiunto | raggiunto | OK |
+| attacker | nome srv-backup-01 = solo il proxy (172.18.0.5) | raggiunto | raggiunto | OK |
 | ssh-trap | ssh-proxy:22 (effetto collaterale) | raggiunto | raggiunto | OK |
 | ssh-proxy | trap-backend:22 (inoltro sessioni) | raggiunto | raggiunto | OK |
 | attacker | intranet.local:80 (pannello web) | raggiunto | raggiunto | OK |
