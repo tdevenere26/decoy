@@ -11,7 +11,7 @@ services:
   ssh-trap:
     build: traps/ssh
     image: decoy/ssh-trap
-    hostname: srv-backup-01
+    hostname: srv-backup-01.corp.local   # NON "srv-backup-01": il nome DNS si scontrerebbe con l alias del proxy
     environment:
       DECOY_USERS: ${DECOY_USERS:?copia .env.example in .env}
       SSHD_LISTEN_ADDRESS: ${SSH_TRAP_BACKEND_IP:-10.89.0.2}
