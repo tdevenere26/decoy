@@ -1,0 +1,5 @@
+Verbale riunione ufficio amministrazione - 14 ottobre 2026
+Presenti: M. Ventura, L. Caputo, amministratore di sistema.
+1. Migrazione del gestionale alla v3.3 rinviata a gennaio.
+2. Il nuovo server Git interno sarà usato per gli script di deploy.
+3. Ricordare a tutti di non salvare password nei documenti condivisi.

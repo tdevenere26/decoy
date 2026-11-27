@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="it">
+<head><meta charset="utf-8"><title>Gestionale - Clienti</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div th:replace="~{fragments :: menu}"></div>
+<main>
+  <h1>Ricerca clienti</h1>
+  <form method="get" action="/clienti">
+    <input name="q" th:value="${q}" placeholder="Ragione sociale">
+    <button type="submit">Cerca</button>
+  </form>
+  <p class="err" th:if="${errore}" th:text="${errore}"></p>
+  <table th:if="${righe}">
+    <tr><th>Codice</th><th>Ragione sociale</th><th>Città</th><th>Email</th></tr>
+    <tr th:each="r : ${righe}">
+      <td th:text="${r['id']}"></td><td th:text="${r['ragione_sociale']}"></td>
+      <td th:text="${r['citta']}"></td><td th:text="${r['email']}"></td>
+    </tr>
+  </table>
+</main>
+</body></html>
