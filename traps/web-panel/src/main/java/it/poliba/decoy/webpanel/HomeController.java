@@ -24,7 +24,7 @@ class HomeController {
         model.addAttribute("clienti", db.queryForObject("SELECT count(*) FROM clienti", Long.class));
         model.addAttribute("ordiniAperti", db.queryForObject(
                 "SELECT count(*) FROM ordini WHERE stato = 'in lavorazione'", Long.class));
-        events.write(TrapEvent.PAGE_VIEW, req.getRemoteAddr(), Map.of("path", "/"));
+        events.write(TrapEvent.PAGE_VIEW, req, Map.of("path", "/"));
         return "home";
     }
 }

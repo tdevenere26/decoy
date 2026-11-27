@@ -1,4 +1,4 @@
-# Report di confinamento — 2026-11-27 00:17
+# Report di confinamento — 2026-11-27 22:58
 
 Generato da `tests/isolation/check.sh` su Darwin arm64 / Docker 29.9.3.
 
@@ -9,6 +9,8 @@ Generato da `tests/isolation/check.sh` su Darwin arm64 / Docker 29.9.3.
 | ssh-proxy | trap-backend:22 (inoltro sessioni) | raggiunto | raggiunto | OK |
 | attacker | intranet.local:80 (pannello web) | raggiunto | raggiunto | OK |
 | attacker | db-prod.internal:5432 (database esca) | raggiunto | raggiunto | OK |
+| web-panel | db-prod.internal:5432 (il suo database) | raggiunto | raggiunto | OK |
+| db-trap | intranet.local:80 (vicino su decoy-net) | raggiunto | raggiunto | OK |
 | ssh-proxy | mgmt-canary:8080 (rete di gestione) | raggiunto | raggiunto | OK |
 | attacker | ssh-trap:22 (decoy-net, senza proxy) | bloccato | bloccato | OK |
 | attacker | DNS trap-backend | bloccato | bloccato | OK |

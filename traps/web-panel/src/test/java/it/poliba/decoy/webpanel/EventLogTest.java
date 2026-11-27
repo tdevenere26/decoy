@@ -71,4 +71,15 @@ class EventLogTest {
         new EventLog(file, "web-panel", CLOCK).write(TrapEvent.LOGOUT, "1.2.3.4", Map.of());
         assertEquals(1, Files.readAllLines(file).size());
     }
+
+    @Test
+    void userAgentIsRecordedAndTruncatedButOmittedWhenMissing() throws Exception {
+        EventLog log = new EventLog(dir.resolve("events.jsonl"), "web-panel", CLOCK);
+        log.write(TrapEvent.SEARCH, "10.0.0.1", "B".repeat(10_000), Map.of("q", "x"));
+        log.write(TrapEvent.SEARCH, "10.0.0.1", null, Map.of("q", "y"));
+        List<JsonNode> ev = lines(dir.resolve("events.jsonl"));
+        assertEquals(EventLog.MAX_VALUE_CHARS, ev.get(0).get("user_agent").asString().length());
+        assertTrue(ev.get(0).get("user_agent_truncated").asBoolean());
+        assertTrue(ev.get(1).get("user_agent") == null, "senza User-Agent il campo non c'è");
+    }
 }

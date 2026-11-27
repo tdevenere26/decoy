@@ -19,6 +19,10 @@ GRANT SELECT ON clienti, ordini, utenti_pannello TO panel_app;
 ALTER ROLE panel_app SET statement_timeout = '5s';
 -- ogni query del pannello finisce nel log: anche quelle iniettate
 ALTER ROLE panel_app SET log_statement = 'all';
+-- al massimo 12 connessioni: il pool del pannello ne usa 10 (più un margine)
+ALTER ROLE panel_app CONNECTION LIMIT 12;
+-- file temporanei (ordinamenti enormi) al massimo 100 MB per query: lo cambia solo il superuser
+ALTER ROLE panel_app SET temp_file_limit = '100MB';
 
 -- Il ruolo dell'honeytoken HT-01: legge clienti e ordini, come un vero utente di backup.
 CREATE ROLE backup LOGIN PASSWORD :'ht01_pw'
@@ -28,6 +32,12 @@ GRANT USAGE ON SCHEMA public TO backup;
 GRANT SELECT ON clienti, ordini TO backup;
 ALTER ROLE backup SET statement_timeout = '30s';
 ALTER ROLE backup SET log_statement = 'all';
+-- ATTENZIONE: con psql l'attaccante può azzerare statement_timeout ("SET statement_timeout=0"):
+-- è solo un valore predefinito. Il danno lo limitano: queste 3 connessioni al massimo, 100 MB di
+-- file temporanei per query (temp_file_limit, che solo il superuser può cambiare) e i limiti di
+-- CPU, RAM e processi del container (docker-compose.yml).
+ALTER ROLE backup CONNECTION LIMIT 3;
+ALTER ROLE backup SET temp_file_limit = '100MB';
 
 -- Nessuno, oltre al proprietario, può creare oggetti nello schema.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

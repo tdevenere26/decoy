@@ -26,7 +26,15 @@
 - Il pannello web e il database esca sono sulla stessa rete: il pannello raggiunge il database
   (serve per funzionare) e quindi chi sfruttasse il pannello potrebbe arrivare al database. È voluto:
   è la catena dello scenario, e il ruolo `panel_app` ha solo SELECT.
-
+- Con la password HT-01 l'attaccante entra nel database con `psql` e può azzerare il limite di 30 s
+  sulle query (`SET statement_timeout = 0`): per il ruolo `backup` è solo un valore predefinito. Il
+  danno lo limitano le 3 connessioni al massimo del ruolo, 100 MB di file temporanei per query
+  (`temp_file_limit`, modificabile solo dal superuser) e i limiti di CPU (1), RAM (512 MB) e
+  processi (200) del container `db-trap`. Il pannello invece impone i 5 s da sé (lato JDBC).
+  Il computer resta protetto, ma l'esca no: con `SET work_mem` alto su 3 connessioni l'attaccante
+  può esaurire i 512 MB, PostgreSQL viene riavviato e cadono tutte le connessioni (pannello compreso).
+- Il path traversal del pannello legge qualunque file del container, tranne `/proc`, `/sys`, `/app`
+  e la cartella degli eventi: questi rivelerebbero che è un'esca, e rispondono 404.
 - Un attaccante che diventa root nell'esca può aprire un proprio servizio in ascolto su `decoy-net`:
   da lì in poi il traffico verso quel servizio non passa dal proxy.
 - Dentro l'esca, `SSH_CONNECTION` e "Last login from" mostrano l'IP del proxy, non quello dell'attaccante.
