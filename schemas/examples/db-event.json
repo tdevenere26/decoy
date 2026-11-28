@@ -1,6 +1,6 @@
 {
   "event_id": "22222222-2222-4222-8222-222222222222",
-  "timestamp_": "2026-11-25T19:10:00Z",
+  "timestamp": "2026-11-25T19:10:00Z",
   "trap_id": "db-decoy-01",
   "trap_type": "db",
   "event_type": "db_connection",
