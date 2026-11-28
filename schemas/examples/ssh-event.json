@@ -1,6 +1,6 @@
 {
   "event_id": "550e8400-e29b-41d4-a716-446655440000",
-  "timestamp_": "2026-11-25T19:00:00Z",
+  "timestamp": "2026-11-25T19:00:00Z",
   "trap_id": "ssh-decoy-01",
   "trap_type": "ssh",
   "event_type": "ssh_command",
