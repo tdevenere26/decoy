@@ -44,7 +44,11 @@
         "ssh_command",
         "db_connection",
         "git_access",
-        "honeytoken_used"
+        "honeytoken_used",
+        "page_view", 
+        "logout", 
+        "auth_denied", 
+        "recon_404"
       ],
       "description": "Tipo di azione rilevata sulla trappola"
     },
