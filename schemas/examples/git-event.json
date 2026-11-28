@@ -1,6 +1,6 @@
 {
   "event_id": "33333333-3333-4333-8333-333333333333",
-  "timestamp_": "2026-11-25T19:15:00Z",
+  "timestamp": "2026-11-25T19:15:00Z",
   "trap_id": "git-decoy-01",
   "trap_type": "git",
   "event_type": "honeytoken_used",
