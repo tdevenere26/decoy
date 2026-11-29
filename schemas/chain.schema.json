@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:decoy:schema:chain:1",
+  "title": "Catena di attacco Decoy",
+  "description": "Formato delle catene in scenarios/*.yaml. Versione 1. Lo schema controlla la FORMA; i controlli di LOGICA (target autorizzati, variabili definite prima dell'uso) sono in ChainRules.java.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scenario_id", "description", "allowed_targets", "steps", "expected"],
+  "properties": {
+    "scenario_id": {
+      "description": "Identificativo unico della catena, usato nei report (es. A, benign, esempio-ssh).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "description": {
+      "description": "Cosa fa la catena, in una frase.",
+      "type": "string",
+      "minLength": 1
+    },
+    "allowed_targets": {
+      "description": "Gli unici bersagli che la catena può contattare, nella forma host:porta. RS9-RS11.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/target" }
+    },
+    "vars": {
+      "description": "Valori noti prima di iniziare (es. credenziali di partenza). Si usano negli step come ${nome}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/var_name" },
+      "additionalProperties": { "type": "string" }
+    },
+    "steps": {
+      "description": "Gli step, eseguiti in ordine. Ciascuno può estrarre valori per gli step successivi.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/ssh_step" }
+    },
+    "expected": {
+      "description": "Allarmi che Decoy deve generare per questa catena. Lista vuota = catena benigna: nessun allarme.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alerts"],
+      "properties": {
+        "alerts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["technique", "trap"],
+            "properties": {
+              "technique": {
+                "description": "Tecnica MITRE ATT&CK, come nella technique_map di Libera (es. T1078, T1552.001).",
+                "type": "string",
+                "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"
+              },
+              "trap": {
+                "description": "Esca su cui deve comparire l'allarme.",
+                "enum": ["ssh", "web", "db", "git"]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "description": "host:porta. Il nome host è quello della rete Docker decoy-net.",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,62}[a-z0-9])?:[0-9]{1,5}$"
+    },
+    "var_name": {
+      "description": "Solo minuscole, cifre e _: così ${HOME} e le altre variabili della shell (maiuscole) restano alla shell.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "ssh_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "target", "user", "password", "command", "timeout_seconds"],
+      "properties": {
+        "id": {
+          "description": "Nome dello step, unico nella catena. Compare nei log e nei report.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+        },
+        "type": { "const": "ssh" },
+        "target": { "$ref": "#/$defs/target" },
+        "user": { "type": "string", "minLength": 1 },
+        "password": { "type": "string", "minLength": 1 },
+        "command": {
+          "description": "Comando eseguito sull'esca. Può contenere ${nome} delle variabili della catena.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout_seconds": {
+          "description": "Tempo massimo dello step, connessione compresa.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "extract": {
+          "description": "nome_variabile: espressione regolare con UN solo gruppo tra parentesi. Il testo del gruppo, cercato nell'output del comando, diventa ${nome_variabile}.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/var_name" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

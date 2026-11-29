@@ -1,0 +1,54 @@
+# Catene d'attacco end-to-end (Roberta). La CI di build, coverage e analisi statica è in ci.yml
+# (Arianna): due file, due responsabili, nessun conflitto di modifica.
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:          # MAI pull_request_target: darebbe segreti e permessi a codice non revisionato
+  workflow_dispatch:     # pulsante "Run workflow" per lanciarla a mano
+
+# Il token di GitHub può solo leggere il repository: le esche sono codice volutamente vulnerabile
+# e vanno trattate come carichi ostili (piano, passo 2).
+permissions:
+  contents: read
+
+# Un nuovo push sullo stesso branch annulla l'esecuzione vecchia invece di metterla in coda.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chains:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20  # un container bloccato non tiene occupato il runner per 6 ore
+    steps:
+      # Le action sono fissate a un commit preciso: un tag (v7) può essere spostato da chi lo
+      # controlla, un hash no. Il commento dice a quale versione corrisponde.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # il token non resta salvato nella cartella del progetto
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Prima i test veloci (schema, regole, runner con SSH vero ma senza Docker):
+      # se falliscono, inutile avviare l'ambiente.
+      - name: Test dell'orchestratore
+        run: ./mvnw -B -pl orchestrator -am verify
+
+      - name: Catene end-to-end nell'ambiente effimero
+        run: bash tests/e2e/chains.sh
+
+      # Misure CPU/RAM e riepilogo, anche (soprattutto) quando qualcosa è fallito.
+      - name: Pubblica misure e riepilogo
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-${{ github.run_id }}
+          path: target/e2e/
+          if-no-files-found: ignore
+          retention-days: 14
