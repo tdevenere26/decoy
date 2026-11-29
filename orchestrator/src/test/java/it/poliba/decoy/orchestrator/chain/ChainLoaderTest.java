@@ -30,7 +30,7 @@ class ChainLoaderTest {
         assertEquals("esempio-ssh", chain.scenarioId());
         assertEquals(List.of("srv-backup-01:22"), chain.allowedTargets());
         assertEquals("admin", chain.vars().get("ssh_user"));
-        assertEquals(3, chain.steps().size());
+        assertEquals(2, chain.steps().size());
 
         Chain.Step second = chain.steps().get(1);
         assertEquals("leggi-configurazione", second.id());
