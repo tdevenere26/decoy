@@ -1,0 +1,42 @@
+# Catena d'esempio: entra nell'esca SSH, legge gli appunti dell'admin, segue l'indizio
+# fino al file di configurazione del backup e ne estrae l'host del database.
+# Due step che si passano un valore: è la prova minima che vars, extract e timeout funzionano.
+scenario_id: esempio-ssh
+description: Login SSH con credenziali deboli e lettura di credenziali da file
+allowed_targets:
+  - srv-backup-01:22
+
+# Credenziali di partenza: devono essere quelle di .env.example (DECOY_USERS).
+# Al passo 5 di Teodora arriveranno dagli honeytoken di Libera.
+vars:
+  ssh_user: admin
+  ssh_password: "Estate2024!"
+
+steps:
+  - id: leggi-appunti
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ~/notes.txt
+    timeout_seconds: 15
+    extract:
+      conf_path: '(/opt/backup/[a-z]+\.conf)'
+
+  - id: leggi-configurazione
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ${conf_path}
+    timeout_seconds: 15
+    extract:
+      db_host: 'DB_HOST=(\S+)'
+
+# Proposta da confermare con Libera: i nomi devono coincidere con la sua technique_map.
+expected:
+  alerts:
+    - technique: T1078      # Valid Accounts: login riuscito con credenziali trovate
+      trap: ssh
+    - technique: T1552.001  # Credentials In Files: lettura di backup.conf
+      trap: ssh
