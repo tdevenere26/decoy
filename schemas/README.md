@@ -1,3 +1,3 @@
 # schemas
-event.schema.json, chain.schema.json.
-Responsabile: Libera.
+event.schema.json (formato degli eventi): responsabile Libera.
+chain.schema.json (formato delle catene d'attacco): responsabile Roberta.
