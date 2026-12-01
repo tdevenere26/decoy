@@ -43,6 +43,7 @@ class WebPanelIntegrationTest {
 
     static final String PANEL_PW = "panel-test-pw";
     static final String HT01_PW = "ht01-test-pw";
+    static final String HT02_PW = "ht02-test-pw";
 
     @Container
     static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
@@ -51,6 +52,7 @@ class WebPanelIntegrationTest {
             .withPassword("superuser-test-pw")
             .withEnv("PANEL_DB_PASSWORD", PANEL_PW)
             .withEnv("HT01_DB_PASSWORD", HT01_PW)
+            .withEnv("HT02_CI_DB_PASSWORD", HT02_PW)
             .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/01-schema.sql"),
                     "/docker-entrypoint-initdb.d/01-schema.sql")
             .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/02-ruoli.sh", 0755),
@@ -412,5 +414,34 @@ class WebPanelIntegrationTest {
         assertEquals(404, r.statusCode());
         String ev = lastEvent("web.download");
         assertTrue(ev.contains("etc/passwd") && ev.contains("InvalidPathException"), ev);
+    }
+
+    // --- blocco 2b: il ruolo dell'honeytoken HT-02 (segreto della pipeline CI in Gitea) -------
+
+    @Test
+    void ciDeployRoleReadsOrdersButNothingElseAndCannotWrite() throws Exception {
+        try (java.sql.Connection c = DriverManager.getConnection(DB.getJdbcUrl(), "ci_deploy", HT02_PW);
+                java.sql.Statement st = c.createStatement()) {
+            try (java.sql.ResultSet rs = st.executeQuery("SELECT count(*) FROM ordini")) {
+                assertTrue(rs.next() && rs.getLong(1) > 0, "ci_deploy deve leggere gli ordini");
+            }
+            for (String sql : List.of("SELECT * FROM clienti", "SELECT * FROM utenti_pannello",
+                    "DELETE FROM ordini", "INSERT INTO ordini DEFAULT VALUES",
+                    "CREATE TABLE x (i int)")) {
+                SQLException e = assertThrows(SQLException.class, () -> st.execute(sql), sql);
+                assertEquals("42501", e.getSQLState(), sql + ": " + e.getMessage()); // permesso negato
+            }
+        }
+    }
+
+    @Test
+    void ciDeployRoleHasTheSameLimitsAsBackup() {
+        assertEquals(3, jdbc.queryForObject(
+                "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'ci_deploy'", Integer.class));
+        String cfg = String.join(",", jdbc.queryForList(
+                "SELECT unnest(setconfig) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole"
+                        + " WHERE r.rolname = 'ci_deploy'", String.class));
+        assertTrue(cfg.contains("temp_file_limit=100MB") && cfg.contains("log_statement=all")
+                && cfg.contains("statement_timeout=30s"), cfg);
     }
 }

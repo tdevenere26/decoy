@@ -16,6 +16,7 @@ export DECOY_USERS="admin:e2e-web-unused"
 export DB_SUPERUSER_PASSWORD="e2e-Super-$RANDOM$RANDOM"
 export PANEL_DB_PASSWORD="e2e-Panel-$RANDOM"
 export HT01_DB_PASSWORD="HT01-e2e-$RANDOM$RANDOM"
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci
 DC="docker compose"
 WEB=http://intranet.local
 ok()   { echo "  [OK]   $*"; }

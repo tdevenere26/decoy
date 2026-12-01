@@ -39,6 +39,21 @@ for entry in "${entries[@]}"; do
 done
 unset DECOY_USERS entries entry user pass
 
+# L'utente deploy usa il Gitea esca (git.corp.local) e ha salvato la password, come capita sui
+# server veri: è l'anello che porta l'attaccante dall'esca SSH al repository della pipeline.
+if [[ -n "${GIT_DEPLOY_PASSWORD:-}" ]] && id deploy >/dev/null 2>&1; then
+  if [[ ! "$GIT_DEPLOY_PASSWORD" =~ ^[A-Za-z0-9._-]{8,64}$ ]]; then
+    echo "ERRORE: GIT_DEPLOY_PASSWORD non valida (8-64 caratteri tra lettere, cifre, . _ -)" >&2
+    exit 1
+  fi
+  echo "http://deploy:${GIT_DEPLOY_PASSWORD}@git.corp.local:3000" > /home/deploy/.git-credentials
+  printf '[credential]\n\thelper = store\n[user]\n\tname = deploy\n\temail = deploy@corp.local\n' \
+    > /home/deploy/.gitconfig
+  chown deploy:deploy /home/deploy/.git-credentials /home/deploy/.gitconfig
+  chmod 600 /home/deploy/.git-credentials
+fi
+unset GIT_DEPLOY_PASSWORD
+
 # Chiavi host nuove a ogni avvio: l'esca viene ricreata dopo ogni catena di attacco.
 ssh-keygen -A >/dev/null
 

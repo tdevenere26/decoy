@@ -6,12 +6,13 @@
 #      sparirebbero, e finché Fluent Bit (passo 8) non li invia al collettore stanno solo lì;
 #    - i file lasciati dall'attaccante nell'esca SSH (home e cartelle temporanee);
 #    - l'elenco di tutto ciò che è cambiato nel filesystem dell'esca (docker diff).
-# 2. Ricrea da zero esca SSH, database esca e pannello: spariscono file, processi e dati
-#    dell'attaccante. --renew-anon-volumes dà al database un volume dati nuovo...
-# 3. ...e il vecchio volume viene CANCELLATO: staccarlo non basta, resterebbe sul disco con i
+# 2. Ricrea da zero esca SSH, database esca, pannello e Gitea: spariscono file, processi e dati
+#    dell'attaccante. --renew-anon-volumes dà al database e a Gitea volumi dati nuovi (per
+#    Gitea: repository riportato allo stato iniziale, anche se qualcuno è riuscito a scriverci)...
+# 3. ...e i vecchi volumi vengono CANCELLATI: staccarli non basta, resterebbero sul disco con i
 #    dati della catena precedente.
-# Le evidenze nei volumi con nome (registrazioni del proxy, eventi del pannello, log del database)
-# restano dove sono. Il proxy non si ricrea: è fuori dalla portata dell'attaccante.
+# Le evidenze nei volumi con nome (registrazioni del proxy, eventi del pannello, log del database
+# e di Gitea) restano dove sono. Il proxy non si ricrea: è fuori dalla portata dell'attaccante.
 #
 # Si usa dopo ogni CATENA (lo lancia chi esegue le catene), non dopo ogni singola sessione SSH.
 # Uso:  bash scripts/reset-esche.sh   (con COMPOSE_PROJECT_NAME agisce su quel progetto)
@@ -19,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DC="docker compose"
-TRAPS=(ssh-trap db-trap web-panel)
+TRAPS=(ssh-trap db-trap web-panel git-trap)
 OUT="evidenze/$(date +%Y%m%d-%H%M%S)-${COMPOSE_PROJECT_NAME:-decoy}"
 mkdir -p "$OUT"
 

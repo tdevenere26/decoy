@@ -3,12 +3,16 @@
 #   PANEL_DB_PASSWORD  - ruolo usato dal pannello web (quello che la SQL injection "eredita")
 #   HT01_DB_PASSWORD   - ruolo "backup": la sua password è l'honeytoken HT-01, scritto in un
 #                        documento del pannello. Se qualcuno la usa, il log lo mostra.
+#   HT02_CI_DB_PASSWORD - ruolo "ci_deploy": la sua password è l'honeytoken HT-02, dimenticata
+#                        nella cronologia della pipeline CI sul Gitea esca (traps/git).
 set -euo pipefail
 : "${PANEL_DB_PASSWORD:?PANEL_DB_PASSWORD mancante}"
 : "${HT01_DB_PASSWORD:?HT01_DB_PASSWORD mancante}"
+: "${HT02_CI_DB_PASSWORD:?HT02_CI_DB_PASSWORD mancante}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-     -v panel_pw="$PANEL_DB_PASSWORD" -v ht01_pw="$HT01_DB_PASSWORD" <<'SQL'
+     -v panel_pw="$PANEL_DB_PASSWORD" -v ht01_pw="$HT01_DB_PASSWORD" \
+     -v ht02_pw="$HT02_CI_DB_PASSWORD" <<'SQL'
 -- Il pannello: solo lettura, nessun privilegio speciale.
 CREATE ROLE panel_app LOGIN PASSWORD :'panel_pw'
     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
@@ -38,6 +42,18 @@ ALTER ROLE backup SET log_statement = 'all';
 -- CPU, RAM e processi del container (docker-compose.yml).
 ALTER ROLE backup CONNECTION LIMIT 3;
 ALTER ROLE backup SET temp_file_limit = '100MB';
+
+-- Il ruolo dell'honeytoken HT-02: l'utente della pipeline di deploy. Legge solo gli ordini (è
+-- quello che fa deploy.sh nel repository) e ha gli stessi limiti di backup.
+CREATE ROLE ci_deploy LOGIN PASSWORD :'ht02_pw'
+    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT CONNECT ON DATABASE gestionale TO ci_deploy;
+GRANT USAGE ON SCHEMA public TO ci_deploy;
+GRANT SELECT ON ordini TO ci_deploy;
+ALTER ROLE ci_deploy SET statement_timeout = '30s';
+ALTER ROLE ci_deploy SET log_statement = 'all';
+ALTER ROLE ci_deploy CONNECTION LIMIT 3;
+ALTER ROLE ci_deploy SET temp_file_limit = '100MB';
 
 -- Nessuno, oltre al proprietario, può creare oggetti nello schema.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

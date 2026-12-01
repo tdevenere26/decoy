@@ -1,0 +1,13 @@
+name: deploy-notturno
+on:
+  schedule:
+    - cron: "30 2 * * *"
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy del gestionale
+        env:
+          PGPASSWORD: "__HT02__"
+        run: ./deploy.sh
