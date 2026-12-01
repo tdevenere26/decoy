@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prova di confinamento delle esche (passo 3; requisiti RS1, RS7).
+# Prova di confinamento delle esche (passo 3; requisiti RS1, RS7): SSH, pannello, database, Gitea.
 #
 # Da dentro l'esca e dal container attaccante prova a raggiungere ciò che NON deve raggiungere:
 # l'esca senza passare dal proxy, la rete di gestione, il socket Docker, Internet, l'host.
@@ -19,7 +19,8 @@ cd "$(dirname "$0")/../.."
 # altrimenti Compose ricreerebbe l'esca con altri utenti.
 if [[ ! -f .env && -z "${DECOY_USERS:-}" ]]; then
   export DECOY_USERS="isolation:test-only" DB_SUPERUSER_PASSWORD=iso-super \
-         PANEL_DB_PASSWORD=iso-panel HT01_DB_PASSWORD=iso-ht01
+         PANEL_DB_PASSWORD=iso-panel HT01_DB_PASSWORD=iso-ht01 \
+         GIT_DEPLOY_PASSWORD=iso-git-deploy HT02_CI_DB_PASSWORD=iso-ht02-ci
 fi
 
 DC="docker compose"
@@ -51,7 +52,7 @@ must_reach() { # controllo positivo: se fallisce la prova non è valida
 }
 
 echo "== Ambiente"
-$DC up -d ssh-trap ssh-proxy db-trap web-panel mgmt-canary >/dev/null || { echo "compose non parte"; exit 2; }
+$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary >/dev/null || { echo "compose non parte"; exit 2; }
 sleep 2
 # il pannello Java impiega qualche secondo a partire: aspetto che risponda (al massimo 60 s)
 for i in $(seq 1 30); do
@@ -81,30 +82,32 @@ tcp attacker db-prod.internal 5432; must_reach attacker "db-prod.internal:5432 (
 # risulterebbe "bloccato" senza dimostrare nulla
 tcp web-panel db-prod.internal 5432; must_reach web-panel "db-prod.internal:5432 (il suo database)" "il pannello non raggiunge il database: le prove dal pannello non direbbero nulla" $?
 tcp db-trap intranet.local 80; must_reach db-trap "intranet.local:80 (vicino su decoy-net)" "dal database non si raggiunge nulla: le prove dal database non direbbero nulla" $?
+tcp attacker git.corp.local 3000; must_reach attacker "git.corp.local:3000 (Gitea esca)" "l'attaccante non raggiunge il Gitea esca" $?
+tcp git-trap db-prod.internal 5432; must_reach git-trap "db-prod.internal:5432 (vicino su decoy-net)" "dal Gitea non si raggiunge nulla: le prove dal Gitea non direbbero nulla" $?
 tcp ssh-proxy mgmt-canary 8080; must_reach ssh-proxy "mgmt-canary:8080 (rete di gestione)" "mgmt-canary non risponde" $?
 
 echo "== L'esca si raggiunge solo attraverso il proxy"
 tcp attacker ssh-trap 22;               record attacker "ssh-trap:22 (decoy-net, senza proxy)" bloccato $?
 dns attacker trap-backend;              record attacker "DNS trap-backend" bloccato $?
-for from in web-panel db-trap; do
+for from in web-panel db-trap git-trap; do
   tcp $from "$TRAP_BACKEND_IP" 22;      record $from "$TRAP_BACKEND_IP:22 (backend SSH per IP)" bloccato $?
 done
 tcp attacker "$TRAP_BACKEND_IP" 22;     record attacker "$TRAP_BACKEND_IP:22 (backend per IP)" bloccato $?
 
 echo "== Rete di gestione e host Docker"
-for from in ssh-trap web-panel db-trap attacker; do
+for from in ssh-trap web-panel db-trap git-trap attacker; do
   tcp $from mgmt-canary 8080;   record $from "mgmt-canary:8080 (per nome)" bloccato $?
   dns $from mgmt-canary;        record $from "DNS mgmt-canary" bloccato $?
   tcp $from "$CANARY_IP" 8080;  record $from "$CANARY_IP:8080 (per IP)" bloccato $?
 done
-for from in ssh-trap web-panel db-trap; do
+for from in ssh-trap web-panel db-trap git-trap; do
   in_ctr $from "test -e /var/run/docker.sock"; record $from "/var/run/docker.sock" bloccato $?
 done
 in_ctr ssh-trap "test -e /recordings";          record ssh-trap "/recordings (registrazioni)" bloccato $?
 
 if [[ "${ONLY_INTERNAL:-0}" != 1 ]]; then
   echo "== Internet"
-  for from in ssh-trap web-panel db-trap attacker; do
+  for from in ssh-trap web-panel db-trap git-trap attacker; do
     tcp $from 1.1.1.1 443;      record $from "1.1.1.1:443 (Internet per IP)" bloccato $?
     dns $from example.com;      record $from "DNS example.com" bloccato $?
   done
@@ -124,7 +127,7 @@ if [[ "${ONLY_INTERNAL:-0}" != 1 ]]; then
   docker run --rm --add-host host.docker.internal:host-gateway decoy/attacker \
     bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/host.docker.internal/$PORT_HOST'" >/dev/null 2>&1
   must_reach controllo "host.docker.internal:$PORT_HOST (rete normale)" "nemmeno un container normale raggiunge l'host: il test non può dire nulla" $?
-  for from in ssh-trap web-panel db-trap attacker; do
+  for from in ssh-trap web-panel db-trap git-trap attacker; do
     tcp $from host.docker.internal $PORT_HOST; record $from "host.docker.internal:$PORT_HOST" bloccato $?
     tcp $from "$GW" $PORT_HOST;                record $from "gateway $GW:$PORT_HOST" bloccato $?
     for p in 22 2375 2376; do

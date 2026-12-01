@@ -2,10 +2,11 @@
 # Non contiene password: gli utenti vengono creati all'avvio da entrypoint.sh (variabile DECOY_USERS).
 FROM debian:bookworm-slim
 
-# Pacchetti di un piccolo server reale. postgresql-client fornisce pg_dump, usato da backup.sh.
+# Pacchetti di un piccolo server reale. postgresql-client fornisce pg_dump, usato da backup.sh;
+# git serve all'utente deploy per il Gitea esca.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      openssh-server bash procps iproute2 curl ca-certificates less nano cron \
+      openssh-server bash procps iproute2 curl ca-certificates less nano cron git \
       postgresql-client \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/sshd \

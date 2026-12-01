@@ -23,6 +23,8 @@ services:
     environment:
       DECOY_USERS: ${DECOY_USERS:?copia .env.example in .env}
       SSHD_LISTEN_ADDRESS: ${SSH_TRAP_BACKEND_IP:-10.89.0.2}
+      # l'utente deploy ha le credenziali del Gitea esca salvate in ~/.git-credentials
+      GIT_DEPLOY_PASSWORD: ${GIT_DEPLOY_PASSWORD:?copia .env.example in .env}
     <<: *minimi-privilegi
     cap_add:
       # entrypoint: crea gli utenti e copia i loro file finti
@@ -90,6 +92,7 @@ services:
       POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?copia .env.example in .env}
       PANEL_DB_PASSWORD: ${PANEL_DB_PASSWORD:?copia .env.example in .env}
       HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
+      HT02_CI_DB_PASSWORD: ${HT02_CI_DB_PASSWORD:?copia .env.example in .env}
     <<: *minimi-privilegi
     cap_add:
       # l'avvio di PostgreSQL sistema i permessi delle sue cartelle (senza DAC_OVERRIDE e
@@ -133,6 +136,26 @@ services:
       decoy-net:
         aliases: [intranet.local]
     depends_on: [db-trap]
+
+  # Server Git esca (Gitea, passo 7): per chi è su decoy-net si chiama git.corp.local:3000.
+  # Repository privato infra/deploy-pipeline con, nella cronologia, l'honeytoken HT-02.
+  # Gira come utente normale: nessuna capability.
+  git-trap:
+    build: traps/git
+    image: decoy/git-trap
+    hostname: git
+    environment:
+      GIT_DEPLOY_PASSWORD: ${GIT_DEPLOY_PASSWORD:?copia .env.example in .env}
+      HT02_CI_DB_PASSWORD: ${HT02_CI_DB_PASSWORD:?copia .env.example in .env}
+    <<: *minimi-privilegi
+    volumes:
+      - git-logs:/var/log/decoy/git        # access.log e gitea.log (per Fluent Bit, passo 8)
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 200
+    networks:
+      decoy-net:
+        aliases: [git.corp.local]
 
   # Segnaposto sulla rete di gestione, usato solo dai test d'isolamento:
   # le esche NON devono raggiungerlo. Sarà sostituito dal collettore di Libera.
@@ -190,3 +213,4 @@ volumes:
   proxy-hostkey:
   db-logs:
   web-logs:
+  git-logs:
