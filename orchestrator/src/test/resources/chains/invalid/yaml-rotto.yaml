@@ -1,0 +1,4 @@
+scenario_id: prova
+steps:
+  - id: uno
+   type: ssh
