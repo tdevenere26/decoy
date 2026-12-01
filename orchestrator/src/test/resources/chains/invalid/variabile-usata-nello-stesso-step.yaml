@@ -1,0 +1,14 @@
+scenario_id: prova
+description: catena di prova
+allowed_targets: [srv-backup-01:22]
+vars: {ssh_user: admin, ssh_password: pw}
+steps:
+  - id: uno
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ${conf_path}
+    timeout_seconds: 10
+    extract: {conf_path: '(/opt/\S+)'}
+expected: {alerts: []}
