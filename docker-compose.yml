@@ -197,16 +197,31 @@ services:
     pids_limit: 128
     networks: [decoy-net]
 
+# Le reti delle esche sono interne (nessuna uscita verso Internet) e "isolated": Docker non dà
+# all'host un indirizzo sulla rete. Con il solo "internal: true" su Linux l'host ha l'indirizzo
+# .1 di ogni rete e i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 (trovato
+# dalla prova di confinamento su Linux). Serve Docker Engine 28.0 o successivo.
+# IPv6 spento in modo esplicito: "isolated" qui vale per IPv4, e una rete IPv6 avrebbe di nuovo
+# un indirizzo dell'host.
+x-rete-isolata: &rete-isolata
+  internal: true
+  enable_ipv6: false
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+
 networks:
-  decoy-net:
-    internal: true    # nessuna uscita verso Internet
+  decoy-net: *rete-isolata
   ssh-backend:        # solo proxy <-> esca SSH
-    internal: true
+    <<: *rete-isolata
     ipam:
       config:
         - subnet: ${SSH_BACKEND_SUBNET:-10.89.0.0/29}
-  mgmt-net:
-    internal: true
+  mgmt-net: *rete-isolata
+  # Rete verso il computer per la dashboard (la collega Arianna): NON interna, perché da qui la
+  # dashboard pubblica la sua porta. Senza subnet fissa: ogni progetto Compose (laboratorio,
+  # test, CI) ne crea una sua, e con una subnet fissa il secondo progetto avviato non partirebbe.
+  # Finché nessun servizio la usa, Compose non la crea.
+  ui-net: {}
 
 volumes:
   recordings:

@@ -17,7 +17,10 @@
 | ssh-trap / web-panel / db-trap | `/var/run/docker.sock` | No | darebbe il controllo dell'host | `check.sh` |
 | ssh-trap (anche root) | volume `recordings`, processo del proxy | No | registrazioni fuori dall'esca | `check.sh`, e2e punto 6 |
 | tutte le esche / attaccante | Internet (IP e DNS) | No | RS1 | `check.sh` (sul Mac) |
-| tutte le esche / attaccante | host (`host.docker.internal`, gateway, porte 22/2375/2376) | No | RS7 | `check.sh` (sul Mac) |
+| tutte le esche / attaccante | host (`host.docker.internal`; su Linux ogni indirizzo della macchina, porte 18080/22/2375/2376) | No | RS7 | `check.sh` (Mac e CI) |
+| dashboard (Arianna) | rete `ui-net`, non interna, per pubblicare la sua porta sul computer | Sì | nessuna esca né l'attaccante sono su `ui-net`; finché nessun servizio la usa, Compose non la crea | `docker compose config` |
+| host | indirizzo sulle reti `decoy-net`, `ssh-backend`, `mgmt-net` | No | reti `isolated`: senza, su Linux i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 | `check.sh` |
+| tutti i container del progetto | rotta di default (verso host o Internet) | No | reti `internal` (scopre una rete che smettesse di esserlo) | `check.sh` (con controllo positivo su una rete normale) |
 | attaccante via proxy | port forwarding TCP (locale e remoto), sftp | No | il proxy sta su più reti | `ProxyServerTest` |
 | attaccante via proxy | agent forwarding, X11 | No | rifiutati per configurazione (`setAgentFactory(null)`, `RejectAllForwardingFilter`) | prova manuale con client OpenSSH durante la revisione |
 
@@ -45,6 +48,17 @@
 docker compose up -d
 bash tests/isolation/check.sh       # scrive tests/isolation/report.md
 ```
+
+In CI (`.github/workflows/isolation.yml`, job `confinamento`) gira su Linux nel progetto
+`decoy-ci-iso` con la sottorete `10.89.6.0/29`; il report si scarica dagli artifact dell'esecuzione.
+
+Le reti sono `internal: true` e in più `gateway_mode_ipv4: isolated` (Docker Engine 28 o
+successivo). Con il solo `internal`, Docker dà all'host l'indirizzo `.1` di ogni rete e i
+container possono raggiungere i servizi dell'host in ascolto su `0.0.0.0`: sul Mac non si vede
+(l'host dei container è la macchina virtuale di Docker Desktop), su Linux sì. Lo ha trovato
+questa prova eseguita su Linux; con `isolated` l'host non ha nessun indirizzo sulle reti delle
+esche. Che i container non abbiano una rotta per uscire, invece, lo garantisce `internal`.
+IPv6 è spento in modo esplicito (`enable_ipv6: false`): `isolated` qui vale per IPv4.
 
 `internal: true` da solo non dimostra l'isolamento dall'host: lo script apre una porta sull'host,
 verifica che risponda e che un container su una rete normale la raggiunga (controllo positivo),
