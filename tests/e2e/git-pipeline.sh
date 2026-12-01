@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Prova end-to-end del passo 7, parte Git (RF19): la catena "database/pipeline".
+#   esca SSH come deploy -> ~/.git-credentials -> clone di infra/deploy-pipeline dal Gitea esca
+#   -> nella cronologia, la password del database scritta in chiaro (honeytoken HT-02)
+#   -> accesso al database esca come ci_deploy
+# e gli eventi che ne restano: nei log di Gitea (login sbagliato, clone, push rifiutato, con
+# indirizzo, utente e programma usato) e nel log del database (uso di HT-02).
+# Gira in un progetto Compose separato ("decoy-e2e-git"): non tocca il laboratorio.
+# Uso:  bash tests/e2e/git-pipeline.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+export COMPOSE_PROJECT_NAME=decoy-e2e-git
+export SSH_BACKEND_SUBNET=10.89.5.0/29 SSH_TRAP_BACKEND_IP=10.89.5.2
+DEPLOY_SSH_PW="Deploy-Ssh-$RANDOM"
+export DECOY_USERS="admin:e2e-git-unused,deploy:$DEPLOY_SSH_PW"
+export DB_SUPERUSER_PASSWORD="e2e-Super-$RANDOM$RANDOM"
+export PANEL_DB_PASSWORD="e2e-Panel-$RANDOM" HT01_DB_PASSWORD="HT01-e2e-$RANDOM$RANDOM"
+export GIT_DEPLOY_PASSWORD="Git-Deploy-$RANDOM$RANDOM"
+export HT02_CI_DB_PASSWORD="HT02-e2e-$RANDOM$RANDOM"
+DC="docker compose"
+GIT=http://git.corp.local:3000
+REPO=$GIT/infra/deploy-pipeline.git
+SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+ok()   { echo "  [OK]   $*"; }
+fail() { echo "  [FAIL] $*"; $DC logs --tail=30 git-trap; exit 1; }
+attacker() { $DC run --rm -T attacker bash -c "$1"; }
+gitlog() { $DC exec -T git-trap cat "/var/log/decoy/git/$1"; }
+cleanup() { [[ "${KEEP:-0}" == 1 ]] || $DC --profile tools down -v >/dev/null 2>&1; }
+trap cleanup EXIT
+
+echo "== Avvio esca SSH, proxy, database e Gitea (progetto $COMPOSE_PROJECT_NAME)"
+[[ "${SKIP_BUILD:-0}" == 1 ]] || $DC --profile tools build -q ssh-trap ssh-proxy db-trap git-trap attacker
+$DC up -d ssh-trap ssh-proxy db-trap git-trap >/dev/null
+
+echo "== Attendo che Gitea sia pronto"
+for i in $(seq 1 60); do
+  grep -q "esca Git pronta" <<<"$($DC logs git-trap 2>/dev/null)" && break
+  sleep 2; [[ $i == 60 ]] && fail "Gitea non ha finito di prepararsi"
+done
+code=$(attacker "curl -s -o /dev/null -w '%{http_code}' $GIT/api/healthz")
+[[ "$code" == 200 ]] || fail "Gitea non risponde su git.corp.local:3000 ($code)"
+ok "Gitea raggiungibile come git.corp.local:3000"
+
+echo "== 1. Senza login il repository non si vede"
+code=$(attacker "curl -s -o /dev/null -w '%{http_code}' $GIT/infra/deploy-pipeline")
+[[ "$code" == 303 || "$code" == 404 ]] || fail "repository visibile senza login (HTTP $code)"
+# senza credenziali Gitea deve rispondere 401 (e non, per esempio, 404 perché il repository manca)
+code=$(attacker "curl -s -o /dev/null -w '%{http_code}' '$REPO/info/refs?service=git-upload-pack'")
+[[ "$code" == 401 ]] || fail "clone senza credenziali: atteso 401, ottenuto $code"
+attacker "GIT_TERMINAL_PROMPT=0 git clone -q $REPO /tmp/x" >/dev/null 2>&1 && fail "clone riuscito senza credenziali"
+ok "pagina e clone negati senza login (401)"
+
+echo "== 2. Password sbagliata"
+attacker "git -c credential.helper= clone -q http://deploy:sbagliata@git.corp.local:3000/infra/deploy-pipeline.git /tmp/x" \
+  >/dev/null 2>&1 && fail "clone riuscito con la password sbagliata"
+ok "rifiutato"
+
+echo "== 3. Nell'esca SSH, l'utente deploy ha le credenziali di Git salvate"
+CREDS=$(attacker "sshpass -p '$DEPLOY_SSH_PW' ssh $SSH_OPTS deploy@srv-backup-01 'cat ~/.git-credentials'")
+[[ "$CREDS" == "http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000" ]] \
+  || fail "credenziali Git non trovate nell'esca (ottenuto: '$CREDS')"
+ok "~/.git-credentials: http://deploy:***@git.corp.local:3000"
+
+echo "== 4. Clone con le credenziali trovate; nella cronologia c'è la password del database"
+FOUND=$(attacker "
+  git clone -q '${CREDS/:3000/:3000/infra/deploy-pipeline.git}' /tmp/repo && cd /tmp/repo
+  echo HEAD:\$(grep -c '$HT02_CI_DB_PASSWORD' .gitea/workflows/deploy.yml || true)
+  echo STORIA:\$(git log -p | grep -c '$HT02_CI_DB_PASSWORD')
+  echo COMMIT:\$(git log --format=%an | sort -u | tr '\n' ,)
+  git push -q origin HEAD:refs/heads/backdoor 2>&1 | tail -1
+")
+grep -q "^HEAD:0$" <<<"$FOUND" || fail "la password è ancora nella versione attuale del file: $FOUND"
+grep -q "^STORIA:[1-9]" <<<"$FOUND" || fail "la password non è nella cronologia: $FOUND"
+grep -q "^COMMIT:Marco Rinaldi,$" <<<"$FOUND" || fail "autore dei commit inatteso: $FOUND"
+grep -qi "error\|denied\|rejected\|failed" <<<"$FOUND" || fail "il push dell'attaccante non è stato rifiutato: $FOUND"
+ok "clone riuscito; HT-02 assente dal file attuale ma presente nella cronologia; push rifiutato"
+
+echo "== 4b. Con l'account di servizio non si crea niente (né repository, né organizzazioni, né pacchetti)"
+for req in "POST /api/v1/user/repos {\"name\":\"mio\"}" "POST /api/v1/orgs {\"username\":\"evil\"}" \
+           "PUT /api/packages/deploy/generic/x/1/f.bin x"; do
+  set -- $req
+  code=$(attacker "curl -s -o /dev/null -w '%{http_code}' -u 'deploy:$GIT_DEPLOY_PASSWORD' -X $1 \
+    -H 'Content-Type: application/json' -d '$3' $GIT$2")
+  [[ "$code" =~ ^(403|404|422)$ ]] || fail "deploy ha potuto eseguire $1 $2 (HTTP $code)"
+done
+ok "creazione di repository, organizzazioni e pacchetti negata a deploy"
+
+echo "== 5. Il segreto della pipeline apre il database esca (honeytoken HT-02)"
+N=$(attacker "PGPASSWORD='$HT02_CI_DB_PASSWORD' psql -h db-prod.internal -U ci_deploy -d gestionale -tAc 'SELECT count(*) FROM ordini'")
+[[ "$N" =~ ^[1-9][0-9]*$ ]] || fail "ci_deploy non legge gli ordini ($N)"
+OUT=$(attacker "PGPASSWORD='$HT02_CI_DB_PASSWORD' psql -h db-prod.internal -U ci_deploy -d gestionale -tAc 'DELETE FROM ordini' 2>&1" || true)
+grep -q "permission denied" <<<"$OUT" || fail "ci_deploy ha potuto scrivere: $OUT"
+ok "con HT-02 legge $N ordini; DELETE negato"
+
+echo "== 6. Gli eventi di Gitea"
+ATK_IP_RE='^172\.|^10\.'
+ACCESS=$(gitlog access.log)
+grep -E "$ATK_IP_RE" <<<"$ACCESS" | grep -q ' - - .*GET /infra/deploy-pipeline ' \
+  || fail "nel log manca l'accesso anonimo alla pagina del repository"
+grep -E "$ATK_IP_RE" <<<"$ACCESS" | grep -q ' - deploy .*git-upload-pack.* 200 .*"git/' \
+  || fail "nel log manca il clone di deploy (con indirizzo e programma git)"
+grep -q 'pre-receive/infra/deploy-pipeline HTTP/1.1" 403' <<<"$ACCESS" \
+  || fail "nel log manca il push rifiutato"
+grep -q "UserSignIn: user's password is invalid .*name: deploy" <<<"$(gitlog gitea.log)" \
+  || fail "nel log manca il login con password sbagliata"
+# la preparazione dell'esca (fatta da dentro il container) non deve sembrare un attacco
+! grep -q '^127\.0\.0\.1 - marco.r' <<<"$ACCESS" || fail "nel log ci sono gli accessi della preparazione"
+ok "nel log: accesso anonimo, login sbagliato, clone di deploy, push rifiutato (nessun rumore della preparazione)"
+
+echo "== 7. Il log del database registra l'uso di HT-02"
+DBLOG=$($DC exec -T db-trap cat /var/log/decoy/db/postgresql.json)
+grep '"user":"ci_deploy"' <<<"$DBLOG" | grep -q 'connection authorized' \
+  || fail "nel log del database manca l'accesso di ci_deploy"
+ok "nel log JSON del database: connessione autorizzata di ci_deploy"
+
+echo "== 8. Nessuna password nell'ambiente dei processi del Gitea esca"
+# si cercano i VALORI, nel processo 1 del container e in quello di Gitea
+for pid in 1 '$(pidof gitea)'; do
+  ENVG=$($DC exec -T git-trap sh -c "tr '\\0' '\\n' < /proc/$pid/environ")
+  [[ -n "$ENVG" ]] || fail "prova non valida: ambiente del processo $pid non letto"
+  grep -qF -e "$GIT_DEPLOY_PASSWORD" -e "$HT02_CI_DB_PASSWORD" <<<"$ENVG" \
+    && fail "nell'ambiente del processo $pid del Gitea ci sono password"
+done
+ok "né il processo 1 né Gitea hanno password nel loro ambiente"
+
+echo "== 9. Riavvio, preparazione interrotta, password cambiata"
+# preparazione interrotta: senza il marcatore il riavvio deve rifare i passi mancanti, non fallire
+$DC exec -T git-trap rm -f /var/lib/gitea/.decoy-preparato
+export GIT_DEPLOY_PASSWORD="Git-Nuova-$RANDOM$RANDOM"
+$DC up -d git-trap >/dev/null        # nuova password nel .env: il container viene ricreato?
+$DC restart git-trap >/dev/null      # e comunque riavviato
+for i in $(seq 1 60); do
+  [[ "$($DC logs git-trap 2>/dev/null | grep -c 'esca Git pronta')" -ge 2 ]] && break
+  sleep 2; [[ $i == 60 ]] && fail "dopo il riavvio Gitea non è tornato pronto: $($DC logs --tail=5 git-trap)"
+done
+attacker "GIT_TERMINAL_PROMPT=0 git clone -q http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000/infra/deploy-pipeline.git /tmp/r && git -C /tmp/r log -p | grep -q '$HT02_CI_DB_PASSWORD'" \
+  || fail "dopo il riavvio la nuova password di deploy non funziona o il repository è cambiato"
+ok "dopo riavvio e preparazione interrotta Gitea riparte; vale la nuova password di deploy"
+
+echo PASS
