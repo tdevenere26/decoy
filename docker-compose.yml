@@ -156,6 +156,24 @@ services:
     pids_limit: 100
     networks: [decoy-net]
 
+  # Runner delle catene d'attacco (Roberta). Come l'attaccante di prova sta solo su decoy-net.
+  # Le catene di scenarios/ sono DENTRO l'immagine (nessuna cartella dell'host montata, RS7):
+  # dopo aver cambiato o aggiunto una catena:  docker compose build orchestrator
+  # Si avvia solo a richiesta:  docker compose run --rm orchestrator run /scenarios/esempio.yaml
+  orchestrator:
+    build:
+      context: .
+      dockerfile: orchestrator/Dockerfile
+    image: decoy/orchestrator
+    profiles: [tools]
+    <<: *minimi-privilegi             # al client SSH non serve nessuna capability
+    read_only: true                   # nessun file scrivibile, tranne /tmp in memoria
+    tmpfs: [/tmp:size=16m]
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 128
+    networks: [decoy-net]
+
 networks:
   decoy-net:
     internal: true    # nessuna uscita verso Internet
