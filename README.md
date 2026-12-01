@@ -27,6 +27,9 @@ vuol dire sempre che i test sono stati eseguiti davvero.
 docker compose up -d --build           # avvia esche e servizi
 bash tests/e2e/ssh-recording.sh        # prova end-to-end della registrazione SSH
 bash tests/e2e/web-db.sh               # prova end-to-end pannello web e database esca
+bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
 bash tests/isolation/check.sh          # prova di confinamento delle esche
+bash tests/hardening/check.sh          # privilegi, limiti di risorse, ripristino
+bash scripts/reset-esche.sh            # ripristino delle esche dopo una catena d'attacco
 docker compose down -v                 # spegne tutto e cancella i volumi
 ```

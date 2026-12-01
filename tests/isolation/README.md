@@ -58,3 +58,10 @@ nel repository come prova, qualunque sia l'esito.
   servirebbe il socket Docker, che nessun servizio può montare. Vale anche per l'orchestratore.
 - I log dei container (`docker logs`) non hanno un limite di dimensione: sotto un attacco a forza
   bruta crescono. Il passo 8 li sposterà verso il collettore.
+- Gitea esca (blocco 2b): le password di `deploy` e l'honeytoken HT-02 arrivano all'avvio; né
+  Gitea né il processo 1 del container le hanno nell'ambiente. L'account `deploy` non può creare
+  repository, organizzazioni o pacchetti: il volume dati di Gitea non ha quota, ma l'attaccante
+  non ha modo di riempirlo.
+- Eventi di Gitea: un clone con password sbagliata lascia due righe da collegare, una in
+  `access.log` (indirizzo, stato 401, utente `-`) e una in `gitea.log` (utente, senza indirizzo).
+  Il passo 8 dovrà unirle per tempo.

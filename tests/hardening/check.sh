@@ -19,8 +19,9 @@ export COMPOSE_PROJECT_NAME=decoy-hard
 export SSH_BACKEND_SUBNET=10.89.3.0/29 SSH_TRAP_BACKEND_IP=10.89.3.2   # diverse dal laboratorio
 export DECOY_USERS="admin:Prova-Hard-2026"
 export DB_SUPERUSER_PASSWORD=hard-super PANEL_DB_PASSWORD=hard-panel HT01_DB_PASSWORD=hard-ht01
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci
 # Le esche e il proxy: sono i servizi che questa prova avvia e su cui fa le prove dal vivo.
-TRAPS=(ssh-trap ssh-proxy db-trap web-panel mgmt-canary)
+TRAPS=(ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary)
 DC="docker compose"
 ok()   { echo "  [OK]   $*"; }
 fail() { echo "  [FAIL] $*"; exit 1; }
@@ -114,9 +115,11 @@ ok "cap_drop ALL, solo le capability ammesse, no-new-privileges, nessuna cartell
 # acquisire privilegi nuovi, e il pannello (che non ne aggiunge) non deve averne nessuno.
 [[ "$($DC exec -T ssh-trap grep NoNewPrivs /proc/1/status | tr -d '[:space:]')" == NoNewPrivs:1 ]] \
   || fail "nell'esca SSH no-new-privileges non è attivo"
-[[ "$($DC exec -T web-panel grep CapEff /proc/1/status | awk '{print $2}')" == 0000000000000000 ]] \
-  || fail "il pannello ha ancora delle capability effettive"
-ok "nell'esca SSH NoNewPrivs=1; il pannello non ha capability effettive"
+for s in web-panel git-trap; do
+  [[ "$($DC exec -T $s grep CapEff /proc/1/status | awk '{print $2}')" == 0000000000000000 ]] \
+    || fail "$s ha ancora delle capability effettive"
+done
+ok "nell'esca SSH NoNewPrivs=1; pannello e Gitea non hanno capability effettive"
 
 echo "== 2. Limiti di risorse"
 for s in "${TRAPS[@]}"; do
@@ -153,6 +156,8 @@ echo "== 3. Ripristino dopo una catena d'attacco"
 $DC exec -T -u admin ssh-trap bash -c 'echo traccia > /tmp/lasciato; echo traccia > ~/lasciato; nohup sleep 9999 >/dev/null 2>&1 &'
 $DC exec -T web-panel sh -c 'echo "{\"prova\":\"evidenza\"}" >> /var/log/decoy/web/events.jsonl'
 DB_VOL_BEFORE=$(insp db-trap '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}')
+GIT_VOL_BEFORE=$(insp git-trap '{{range .Mounts}}{{if eq .Destination "/var/lib/gitea"}}{{.Name}}{{end}}{{end}}')
+[[ -n "$GIT_VOL_BEFORE" ]] || fail "prova non valida: non trovo il volume dati di Gitea"
 [[ -n "$DB_VOL_BEFORE" ]] || fail "prova non valida: non trovo il volume dati del database"
 
 n_evid() { { find evidenze -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | wc -l | tr -d ' '; }
@@ -169,13 +174,17 @@ $DC exec -T web-panel grep -q '"prova":"evidenza"' /var/log/decoy/web/events.jso
 # il vecchio volume dei dati del database va cancellato, non solo staccato: altrimenti resta
 # sul disco con i dati della catena precedente
 ! docker volume inspect "$DB_VOL_BEFORE" >/dev/null 2>&1 || fail "il vecchio volume del database esiste ancora"
-ok "file, processi e dati del database azzerati (vecchio volume cancellato); eventi conservati"
+! docker volume inspect "$GIT_VOL_BEFORE" >/dev/null 2>&1 || fail "il vecchio volume dati di Gitea esiste ancora"
+ok "file, processi e dati di database e Gitea azzerati (vecchi volumi cancellati); eventi conservati"
 
 # prima di cancellare, il reset salva i reperti: log dei container e file lasciati dall'attaccante
 EVID=$(ls -td evidenze/*/ 2>/dev/null | head -1 || true)
 [[ $(n_evid) -gt $EVID_BEFORE && -n "$EVID" ]] || fail "il reset non ha salvato le evidenze"
 grep -q "Accepted password for admin" "$EVID/ssh-trap.log" || fail "nelle evidenze mancano i log dell'esca SSH"
-tar -tf "$EVID/ssh-trap-file.tar" | grep -q "home/admin/lasciato" || fail "nelle evidenze manca il file lasciato dall'attaccante"
+# (l'elenco prima in una variabile: con "tar | grep -q" e pipefail, grep chiude la pipe appena
+# trova la riga, tar muore di SIGPIPE e la riga risulterebbe "fallita" a caso)
+LISTA=$(tar -tf "$EVID/ssh-trap-file.tar")
+grep -q "home/admin/lasciato" <<<"$LISTA" || fail "nelle evidenze manca il file lasciato dall'attaccante"
 ok "evidenze salvate in $EVID: log dei container e file dell'attaccante"
 rm -rf "$EVID"
 
