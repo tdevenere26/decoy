@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 export COMPOSE_PROJECT_NAME=decoy-e2e-web
-export SSH_BACKEND_SUBNET=10.89.2.0/29 SSH_TRAP_BACKEND_IP=10.89.2.2
+export SSH_BACKEND_SUBNET=10.89.4.0/29 SSH_TRAP_BACKEND_IP=10.89.4.2
 export DECOY_USERS="admin:e2e-web-unused"
 export DB_SUPERUSER_PASSWORD="e2e-Super-$RANDOM$RANDOM"
 export PANEL_DB_PASSWORD="e2e-Panel-$RANDOM"
