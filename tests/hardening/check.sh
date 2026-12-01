@@ -160,7 +160,7 @@ GIT_VOL_BEFORE=$(insp git-trap '{{range .Mounts}}{{if eq .Destination "/var/lib/
 [[ -n "$GIT_VOL_BEFORE" ]] || fail "prova non valida: non trovo il volume dati di Gitea"
 [[ -n "$DB_VOL_BEFORE" ]] || fail "prova non valida: non trovo il volume dati del database"
 
-n_evid() { { find evidenze -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | wc -l | tr -d ' '; }
+n_evid() { { find evidenze -mindepth 1 -maxdepth 1 -type d -name "*-$COMPOSE_PROJECT_NAME" 2>/dev/null || true; } | wc -l | tr -d ' '; }
 EVID_BEFORE=$(n_evid)
 bash scripts/reset-esche.sh >/dev/null
 
@@ -178,7 +178,9 @@ $DC exec -T web-panel grep -q '"prova":"evidenza"' /var/log/decoy/web/events.jso
 ok "file, processi e dati di database e Gitea azzerati (vecchi volumi cancellati); eventi conservati"
 
 # prima di cancellare, il reset salva i reperti: log dei container e file lasciati dall'attaccante
-EVID=$(ls -td evidenze/*/ 2>/dev/null | head -1 || true)
+# (solo le cartelle di questo progetto: un ripristino del laboratorio nello stesso momento
+# creerebbe la sua, che non va né controllata né cancellata)
+EVID=$(ls -td evidenze/*-"$COMPOSE_PROJECT_NAME"/ 2>/dev/null | head -1 || true)
 [[ $(n_evid) -gt $EVID_BEFORE && -n "$EVID" ]] || fail "il reset non ha salvato le evidenze"
 grep -q "Accepted password for admin" "$EVID/ssh-trap.log" || fail "nelle evidenze mancano i log dell'esca SSH"
 # (l'elenco prima in una variabile: con "tar | grep -q" e pipefail, grep chiude la pipe appena
@@ -195,6 +197,22 @@ for i in $(seq 1 30); do
 done
 ssh_login_ok || fail "dopo il ripristino il login SSH non funziona"
 ok "dopo il ripristino l'esca SSH accetta di nuovo il login"
+
+# un'esca caduta durante la catena (qui: uccisa) va ripristinata; una mai avviata (qui: il
+# pannello, rimosso) resta spenta: una catena che usa solo l'esca SSH non deve accendere le altre
+GIT_CID_BEFORE=$(cid git-trap)
+docker kill "$GIT_CID_BEFORE" >/dev/null
+$DC rm -sf web-panel >/dev/null 2>&1
+bash scripts/reset-esche.sh >/dev/null
+[[ -n "$(cid git-trap)" && "$(cid git-trap)" != "$GIT_CID_BEFORE" ]] \
+  || fail "il ripristino non ha ricreato l'esca caduta (git-trap)"
+[[ -z "$($DC ps -aq web-panel)" ]] || fail "il ripristino ha avviato un'esca che non c'era (web-panel)"
+EVID=$(ls -td evidenze/*-"$COMPOSE_PROJECT_NAME"/ 2>/dev/null | head -1 || true)
+[[ -n "$EVID" && -e "$EVID/git-trap.log" && ! -e "$EVID/web-panel.log" ]] \
+  || fail "il ripristino non ha agito sulle esche giuste ($EVID)"
+rm -rf "$EVID"
+$DC up -d web-panel >/dev/null
+ok "l'esca caduta viene ricreata, quella mai avviata resta spenta"
 
 echo "== 4. Riavvio (per esempio dopo che il Mac si è spento)"
 # con meno privilegi alcuni programmi partono la prima volta ma non al riavvio, quando i loro

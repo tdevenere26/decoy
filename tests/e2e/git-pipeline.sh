@@ -27,6 +27,24 @@ fail() { echo "  [FAIL] $*"; $DC logs --tail=30 git-trap; exit 1; }
 attacker() { $DC run --rm -T attacker bash -c "$1"; }
 gitlog() { $DC exec -T git-trap cat "/var/log/decoy/git/$1"; }
 cleanup() { [[ "${KEEP:-0}" == 1 ]] || $DC --profile tools down -v >/dev/null 2>&1; }
+# Attende la riga "esca Git pronta" dell'ULTIMO avvio del container (solo i log da
+# State.StartedAt: dopo un riavvio la riga del primo avvio non conta) e poi che Gitea risponda
+# davvero: la riga esce appena prima che Gitea apra la porta, e a freddo (immagini appena
+# costruite, CI) la prima richiesta arrivava a porta ancora chiusa (connessione rifiutata).
+wait_gitea() {
+  local i code="" since
+  since=$(docker inspect -f '{{.State.StartedAt}}' "$($DC ps -q git-trap)")
+  for i in $(seq 1 60); do
+    grep -q 'esca Git pronta' <<<"$($DC logs --since "$since" git-trap 2>/dev/null)" && break
+    sleep 2; [[ $i == 60 ]] && fail "Gitea non ha finito di prepararsi"
+  done
+  for i in $(seq 1 30); do
+    code=$(attacker "curl -s -o /dev/null --max-time 5 -w '%{http_code}' $GIT/api/healthz" || true)
+    [[ "$code" == 200 ]] && return 0
+    sleep 2
+  done
+  fail "Gitea non risponde su git.corp.local:3000 (ultimo codice: $code)"
+}
 trap cleanup EXIT
 
 echo "== Avvio esca SSH, proxy, database e Gitea (progetto $COMPOSE_PROJECT_NAME)"
@@ -34,12 +52,7 @@ echo "== Avvio esca SSH, proxy, database e Gitea (progetto $COMPOSE_PROJECT_NAME
 $DC up -d ssh-trap ssh-proxy db-trap git-trap >/dev/null
 
 echo "== Attendo che Gitea sia pronto"
-for i in $(seq 1 60); do
-  grep -q "esca Git pronta" <<<"$($DC logs git-trap 2>/dev/null)" && break
-  sleep 2; [[ $i == 60 ]] && fail "Gitea non ha finito di prepararsi"
-done
-code=$(attacker "curl -s -o /dev/null -w '%{http_code}' $GIT/api/healthz")
-[[ "$code" == 200 ]] || fail "Gitea non risponde su git.corp.local:3000 ($code)"
+wait_gitea
 ok "Gitea raggiungibile come git.corp.local:3000"
 
 echo "== 1. Senza login il repository non si vede"
@@ -60,6 +73,7 @@ echo "== 3. Nell'esca SSH, l'utente deploy ha le credenziali di Git salvate"
 CREDS=$(attacker "sshpass -p '$DEPLOY_SSH_PW' ssh $SSH_OPTS deploy@srv-backup-01 'cat ~/.git-credentials'")
 [[ "$CREDS" == "http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000" ]] \
   || fail "credenziali Git non trovate nell'esca (ottenuto: '$CREDS')"
+# shellcheck disable=SC2088  # è il testo del messaggio: il percorso dentro l'esca, non uno da espandere
 ok "~/.git-credentials: http://deploy:***@git.corp.local:3000"
 
 echo "== 4. Clone con le credenziali trovate; nella cronologia c'è la password del database"
@@ -77,13 +91,15 @@ grep -qi "error\|denied\|rejected\|failed" <<<"$FOUND" || fail "il push dell'att
 ok "clone riuscito; HT-02 assente dal file attuale ma presente nella cronologia; push rifiutato"
 
 echo "== 4b. Con l'account di servizio non si crea niente (né repository, né organizzazioni, né pacchetti)"
-for req in "POST /api/v1/user/repos {\"name\":\"mio\"}" "POST /api/v1/orgs {\"username\":\"evil\"}" \
-           "PUT /api/packages/deploy/generic/x/1/f.bin x"; do
-  set -- $req
+try_create() { # metodo percorso corpo: deve essere rifiutato (403, 404 o 422)
+  local code
   code=$(attacker "curl -s -o /dev/null -w '%{http_code}' -u 'deploy:$GIT_DEPLOY_PASSWORD' -X $1 \
     -H 'Content-Type: application/json' -d '$3' $GIT$2")
   [[ "$code" =~ ^(403|404|422)$ ]] || fail "deploy ha potuto eseguire $1 $2 (HTTP $code)"
-done
+}
+try_create POST /api/v1/user/repos '{"name":"mio"}'
+try_create POST /api/v1/orgs '{"username":"evil"}'
+try_create PUT /api/packages/deploy/generic/x/1/f.bin x
 ok "creazione di repository, organizzazioni e pacchetti negata a deploy"
 
 echo "== 5. Il segreto della pipeline apre il database esca (honeytoken HT-02)"
@@ -130,10 +146,7 @@ $DC exec -T git-trap rm -f /var/lib/gitea/.decoy-preparato
 export GIT_DEPLOY_PASSWORD="Git-Nuova-$RANDOM$RANDOM"
 $DC up -d git-trap >/dev/null        # nuova password nel .env: il container viene ricreato?
 $DC restart git-trap >/dev/null      # e comunque riavviato
-for i in $(seq 1 60); do
-  [[ "$($DC logs git-trap 2>/dev/null | grep -c 'esca Git pronta')" -ge 2 ]] && break
-  sleep 2; [[ $i == 60 ]] && fail "dopo il riavvio Gitea non è tornato pronto: $($DC logs --tail=5 git-trap)"
-done
+wait_gitea
 attacker "GIT_TERMINAL_PROMPT=0 git clone -q http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000/infra/deploy-pipeline.git /tmp/r && git -C /tmp/r log -p | grep -q '$HT02_CI_DB_PASSWORD'" \
   || fail "dopo il riavvio la nuova password di deploy non funziona o il repository è cambiato"
 ok "dopo riavvio e preparazione interrotta Gitea riparte; vale la nuova password di deploy"
