@@ -90,7 +90,7 @@ class HttpStepExecutorTest {
     void ilCookieDiSessioneRestaTraUnoStepELAltro() throws Exception {
         // 1. login: 302 e cookie messo nel CookieManager dell'executor
         String login = executor.execute(
-                http("login", "POST", "/login", Map.of("username", "admin", "password", "segreta"), 200, 10), Map.of());
+                http("login", "POST", "/login", Map.of("username", "admin", "password", "segreta"), 302, 10), Map.of());
         assertEquals("redirect", login);
 
         // 2. pagina protetta: stesso executor, quindi il cookie viene rimandato e si entra
