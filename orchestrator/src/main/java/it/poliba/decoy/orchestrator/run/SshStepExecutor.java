@@ -1,28 +1,35 @@
 package it.poliba.decoy.orchestrator.run;
 
+import it.poliba.decoy.orchestrator.chain.Step;
+import it.poliba.decoy.orchestrator.chain.Template;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.client.channel.ChannelExec;
 import org.apache.sshd.client.channel.ClientChannelEvent;
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier;
 import org.apache.sshd.client.session.ClientSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Esegue un comando su un server SSH con il client di Apache MINA SSHD: connessione, login con
  * password, un canale "exec", lettura di output e codice d'uscita. Una sessione nuova per ogni step,
  * come farebbe un attaccante che lancia "ssh utente@host comando".
  */
-public final class SshStepExecutor implements StepExecutor, AutoCloseable {
+final class SshStepExecutor implements AutoCloseable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SshStepExecutor.class);
 
     private final SshClient client;
 
-    public SshStepExecutor() {
+    SshStepExecutor() {
         client = SshClient.setUpDefaultClient();
         // Si accetta qualsiasi chiave del server: il runner è l'ATTACCANTE e parla solo con bersagli
         // di laboratorio su una rete interna (allowed_targets). Le esche rigenerano le chiavi a ogni
@@ -31,32 +38,38 @@ public final class SshStepExecutor implements StepExecutor, AutoCloseable {
         client.start();
     }
 
-    @Override
-    public String execute(SshCommand cmd) throws StepFailedException {
-        Instant deadline = Instant.now().plus(cmd.timeout()); // un solo tempo per tutto lo step
-        try (ClientSession session = client.connect(cmd.user(), cmd.host(), cmd.port())
+    String execute(Step.Ssh step, Map<String, String> values) throws StepFailedException {
+        Target t = Target.parse(step.target());
+        String user = Template.render(step.user(), values);
+        String command = Template.render(step.command(), values);
+        String password = Template.render(step.password(), values);
+        LOG.info("[{}] {}@{}:{} $ {}", step.id(), user, t.host(), t.port(), command);
+
+        Duration timeout = Duration.ofSeconds(step.timeoutSeconds());
+        Instant deadline = Instant.now().plus(timeout); // un solo tempo per tutto lo step
+        try (ClientSession session = client.connect(user, t.host(), t.port())
                 .verify(remaining(deadline)).getSession()) {
-            session.addPasswordIdentity(cmd.password());
+            session.addPasswordIdentity(password);
             session.auth().verify(remaining(deadline));
-            return runCommand(session, cmd, deadline);
+            return runCommand(session, command, timeout, deadline);
         } catch (IOException ex) {
             // MINA usa IOException (e sottoclassi) per rete, login e tempo scaduto
             throw new StepFailedException(describe(ex), ex);
         }
     }
 
-    private static String runCommand(ClientSession session, SshCommand cmd, Instant deadline)
+    private static String runCommand(ClientSession session, String command, Duration timeout, Instant deadline)
             throws IOException, StepFailedException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
-        try (ChannelExec channel = session.createExecChannel(cmd.command())) {
+        try (ChannelExec channel = session.createExecChannel(command)) {
             channel.setOut(out);
             channel.setErr(err);
             channel.open().verify(remaining(deadline));
 
             Set<ClientChannelEvent> events = channel.waitFor(EnumSet.of(ClientChannelEvent.CLOSED), remaining(deadline));
             if (events.contains(ClientChannelEvent.TIMEOUT)) {
-                throw new StepFailedException("tempo scaduto (" + cmd.timeout().toSeconds() + " s) durante il comando");
+                throw new StepFailedException("tempo scaduto (" + timeout.toSeconds() + " s) durante il comando");
             }
             Integer exit = channel.getExitStatus();
             if (exit == null) {
@@ -82,7 +95,7 @@ public final class SshStepExecutor implements StepExecutor, AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
+    public void close() {
         client.stop();
     }
 }

@@ -18,6 +18,10 @@ import java.util.regex.PatternSyntaxException;
  *   <li>nessuna variabile viene definita due volte;
  *   <li>ogni espressione di extract è valida e ha esattamente un gruppo tra parentesi.
  * </ol>
+ *
+ * <p>I campi che possono contenere ${variabile} cambiano da un tipo di step all'altro: ogni
+ * {@link Step} li elenca da sé con {@link Step#variableTexts()}, così questo controllo non deve
+ * sapere com'è fatto ciascun tipo.
  */
 public final class ChainRules {
 
@@ -29,7 +33,7 @@ public final class ChainRules {
         Set<String> known = new HashSet<>(chain.vars().keySet());
         Set<String> stepIds = new HashSet<>();
 
-        for (Chain.Step step : chain.steps()) {
+        for (Step step : chain.steps()) {
             String where = "step '" + step.id() + "'";
 
             if (!chain.allowedTargets().contains(step.target())) {
@@ -38,7 +42,7 @@ public final class ChainRules {
             if (!stepIds.add(step.id())) {
                 errors.add(where + ": id ripetuto");
             }
-            for (String text : List.of(step.user(), step.password(), step.command())) {
+            for (String text : step.variableTexts()) {
                 for (String name : Template.referencedVars(text)) {
                     if (!known.contains(name)) {
                         errors.add(where + ": usa ${" + name + "}, che non è ancora stata definita");
