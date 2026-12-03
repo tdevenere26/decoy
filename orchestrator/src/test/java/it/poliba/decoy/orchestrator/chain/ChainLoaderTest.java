@@ -32,7 +32,7 @@ class ChainLoaderTest {
         assertEquals("admin", chain.vars().get("ssh_user"));
         assertEquals(2, chain.steps().size());
 
-        Chain.Step second = chain.steps().get(1);
+        Step.Ssh second = (Step.Ssh) chain.steps().get(1);
         assertEquals("leggi-configurazione", second.id());
         assertEquals("cat ${conf_path}", second.command());
         assertEquals(15, second.timeoutSeconds());
@@ -56,6 +56,8 @@ class ChainLoaderTest {
             campo-mancante.yaml         | (radice del file): proprietà richiesta 'expected' non trovata
             timeout-zero.yaml           | /steps/0/timeout_seconds: deve avere un valore minimo di 1
             tipo-sconosciuto.yaml       | /steps/0/type: deve essere il valore costante 'ssh'
+            http-metodo-non-valido.yaml | /steps/0/method: non ha un valore nell'enumerazione
+            db-campo-mancante.yaml      | proprietà richiesta 'database' non trovata
             errore-di-battitura.yaml    | /steps/0: la proprietà 'timout_seconds' non è definita nello schema
             yaml-rotto.yaml             | YAML non leggibile
             vuoto.yaml                  | il file è vuoto

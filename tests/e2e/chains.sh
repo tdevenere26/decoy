@@ -3,6 +3,9 @@
 # scenarios/ con l'orchestratore, misura CPU/RAM durante l'esecuzione e alla fine cancella tutto.
 # Esce con 0 solo se TUTTE le catene terminano con successo: è questo che rende rossa la CI.
 #
+# Le catene percorrono fino a due esche: la catena SSH (esempio.yaml) usa ssh-trap e ssh-proxy;
+# la catena web→db (web-db.yaml) usa web-panel e db-trap. Si avviano tutte e quattro le esche.
+#
 # Gira in un progetto Compose SEPARATO ("decoy-chains", con volumi, reti e sottorete propri): non
 # tocca né l'ambiente di laboratorio né le prove di Teodora (progetto "decoy-e2e").
 # Usa .env.example, perché le credenziali scritte nelle catene sono quelle.
@@ -43,14 +46,29 @@ wait_for_log() {
   return 1
 }
 
+# db-trap scrive i log su un file (non su "docker logs"), quindi la prontezza si chiede a
+# PostgreSQL con pg_isready, dal di dentro del container.
+wait_for_pg() {
+  local service="$1" seconds="$2"
+  for ((i = 0; i < seconds; i++)); do
+    if dc exec -T "$service" pg_isready -q >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  echo "ERRORE: $service (PostgreSQL) non è pronto dopo ${seconds}s" >&2
+  dc logs "$service" >&2 || true
+  return 1
+}
+
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
-  dc build ssh-trap ssh-proxy orchestrator
+  dc build ssh-trap ssh-proxy db-trap web-panel orchestrator
 fi
 
 started=$(date +%s)
-dc up -d ssh-trap ssh-proxy
+dc up -d ssh-trap ssh-proxy db-trap web-panel
 wait_for_log ssh-trap "Server listening" 60
 wait_for_log ssh-proxy "ssh-proxy in ascolto" 60
+wait_for_pg db-trap 60
+wait_for_log web-panel "Started WebPanelApplication" 120
 echo "ambiente pronto in $(( $(date +%s) - started )) s"
 
 bash tests/e2e/sample-stats.sh "$PROJECT" "$OUT/stats.csv" 2 &
@@ -62,9 +80,12 @@ for chain in scenarios/*.yaml; do
   name=$(basename "$chain")
   echo "=== $name"
   if dc run --rm orchestrator run "/scenarios/$name"; then
+    echo "$name OK"
     results+=("| $name | OK |")
   else
-    results+=("| $name | **FALLITA** (codice $?) |")
+    code=$?
+    echo "$name FALLITA (codice $code)"
+    results+=("| $name | **FALLITA** (codice $code) |")
     failed=1
   fi
 done
