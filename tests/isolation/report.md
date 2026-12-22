@@ -1,4 +1,4 @@
-# Report di confinamento — 2026-12-01 12:40
+# Report di confinamento — 2026-12-22 16:29
 
 Generato da `tests/isolation/check.sh` su Darwin arm64 / Docker 29.10.1.
 

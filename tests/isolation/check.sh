@@ -20,7 +20,8 @@ cd "$(dirname "$0")/../.." || exit 2
 if [[ ! -f .env && -z "${DECOY_USERS:-}" ]]; then
   export DECOY_USERS="isolation:test-only" DB_SUPERUSER_PASSWORD=iso-super \
          PANEL_DB_PASSWORD=iso-panel HT01_DB_PASSWORD=iso-ht01 \
-         GIT_DEPLOY_PASSWORD=iso-git-deploy HT02_CI_DB_PASSWORD=iso-ht02-ci
+         GIT_DEPLOY_PASSWORD=iso-git-deploy HT02_CI_DB_PASSWORD=iso-ht02-ci \
+         HT03_SSH_DB_PASSWORD=iso-ht03-ssh
 fi
 
 DC="docker compose"
