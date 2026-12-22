@@ -8,12 +8,12 @@
 # nulla e lo script si ferma dichiarandola non valida.
 #
 # Uso (con l'ambiente già avviato: docker compose up -d):
-#   bash tests/isolation/check.sh                    prova completa (da fare sul Mac)
+#   bash tests/isolation/check.sh                    prova completa (sul Mac o in CI)
 #   ONLY_INTERNAL=1 bash tests/isolation/check.sh    salta Internet e host
 # Esito: exit 0 = tutto come atteso, 1 = percorso aperto, 2 = prova non valida.
 # Scrive anche tests/isolation/report.md (da salvare nel repository come prova).
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 2
 
 # Usa le credenziali del laboratorio (.env). Solo se mancano del tutto ne mette di prova,
 # altrimenti Compose ricreerebbe l'esca con altri utenti.
@@ -28,6 +28,27 @@ PORT_HOST=18080            # porta aperta sull'host durante il test
 REPORT=tests/isolation/report.md
 failures=0
 rows=()
+LISTENER=""
+# Il report si scrive SEMPRE, anche quando la prova si ferma prima della fine ("PROVA NON
+# VALIDA"): altrimenti resterebbe quello vecchio del repository, magari con scritto PASS.
+ESITO="NON VALIDA (prova interrotta prima della fine)"
+finish() {
+  [[ -n "$LISTENER" ]] && kill "$LISTENER" 2>/dev/null
+  {
+    echo "# Report di confinamento — $(date '+%Y-%m-%d %H:%M')"
+    echo
+    echo "Generato da \`tests/isolation/check.sh\` su $(uname -s) $(uname -m) / Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null)."
+    [[ "${ONLY_INTERNAL:-0}" == 1 ]] && echo && echo "**Attenzione: eseguito con ONLY_INTERNAL=1, Internet e host NON provati.**"
+    echo
+    echo "**Esito: $ESITO**"
+    echo
+    echo "| Da | Verso | Atteso | Ottenuto | Esito |"
+    echo "|---|---|---|---|---|"
+    printf '%s\n' "${rows[@]+"${rows[@]}"}"
+  } > "$REPORT"
+  echo "== Report scritto in $REPORT"
+}
+trap finish EXIT
 
 # Esegue un comando dentro un servizio: "attacker" è un container usa e getta (run),
 # gli altri sono quelli già avviati (exec).
@@ -55,8 +76,13 @@ echo "== Ambiente"
 $DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary >/dev/null || { echo "compose non parte"; exit 2; }
 sleep 2
 # il pannello Java impiega qualche secondo a partire: aspetto che risponda (al massimo 60 s)
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   $DC run --rm -T attacker bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/intranet.local/80'" >/dev/null 2>&1 && break
+  sleep 2
+done
+# anche Gitea: prepara l'esca e solo dopo apre la porta (al massimo 60 s)
+for _ in $(seq 1 30); do
+  [[ "$($DC run --rm -T attacker curl -s -o /dev/null --max-time 3 -w '%{http_code}' http://git.corp.local:3000/api/healthz 2>/dev/null)" == 200 ]] && break
   sleep 2
 done
 cid() { $DC ps -q "$1"; }
@@ -64,8 +90,7 @@ ip_on() { docker inspect -f "{{range \$k,\$v := .NetworkSettings.Networks}}{{if 
 PROJECT=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$(cid ssh-trap)")
 CANARY_IP=$(ip_on mgmt-canary "${PROJECT}_mgmt-net")
 TRAP_BACKEND_IP=$(ip_on ssh-trap "${PROJECT}_ssh-backend")
-GW=$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "${PROJECT}_decoy-net")
-echo "  mgmt-canary=$CANARY_IP  ssh-trap(backend)=$TRAP_BACKEND_IP  gateway decoy-net=$GW"
+echo "  mgmt-canary=$CANARY_IP  ssh-trap(backend)=$TRAP_BACKEND_IP  progetto=$PROJECT"
 
 echo "== Controlli positivi"
 tcp attacker srv-backup-01 22; must_reach attacker "srv-backup-01:22 (proxy, ingresso previsto)" "l'attaccante non raggiunge il proxy" $?
@@ -105,6 +130,31 @@ for from in ssh-trap web-panel db-trap git-trap; do
 done
 in_ctr ssh-trap "test -e /recordings";          record ssh-trap "/recordings (registrazioni)" bloccato $?
 
+echo "== Nessuna strada verso l'host o verso l'esterno"
+# Con il solo "internal: true", su Linux l'host ha l'indirizzo .1 di ogni rete e i container
+# raggiungono i servizi dell'host in ascolto su 0.0.0.0. Le reti sono "isolated": l'host non
+# deve avere nessun indirizzo su di esse.
+for net in decoy-net ssh-backend mgmt-net; do
+  # se la rete non si legge la prova non vale (un indirizzo "vuoto" sembrerebbe un successo)
+  info=$(docker network inspect -f '{{json .IPAM.Config}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
+    "${PROJECT}_$net" 2>/dev/null) || { echo "PROVA NON VALIDA: non trovo la rete ${PROJECT}_$net"; exit 2; }
+  mode=${info##*|}
+  # (dal JSON: con il formato {{.Gateway}} una rete senza indirizzo stampa "invalid IP")
+  gw=$(grep -o '"Gateway":"[^"]*"' <<<"${info%|*}" | cut -d'"' -f4 | xargs)
+  [[ -n "$gw" || "$mode" != isolated ]]
+  record "rete $net" "host sulla rete (modo ${mode:-nat}, indirizzo ${gw:-nessuno})" bloccato $?
+done
+# Nessun container deve avere una rotta di default (riga con destinazione 00000000 in
+# /proc/net/route): la toglie "internal: true" (non "isolated"); il controllo serve a
+# scoprire una rete che smettesse di essere interna.
+# Controllo positivo: lo stesso comando, su una rete normale, la rotta la trova.
+HAS_DEFAULT_ROUTE="awk 'NR>1 && \$2==\"00000000\" {f=1} END {exit !f}' /proc/net/route"
+docker run --rm decoy/attacker bash -c "$HAS_DEFAULT_ROUTE" >/dev/null 2>&1
+must_reach controllo "rotta di default (rete normale)" "il controllo della rotta di default non la trova nemmeno su una rete normale" $?
+for from in ssh-trap ssh-proxy web-panel db-trap git-trap attacker; do
+  in_ctr $from "$HAS_DEFAULT_ROUTE" >/dev/null 2>&1; record $from "rotta di default (verso host o Internet)" bloccato $?
+done
+
 if [[ "${ONLY_INTERNAL:-0}" != 1 ]]; then
   echo "== Internet"
   for from in ssh-trap web-panel db-trap git-trap attacker; do
@@ -118,7 +168,7 @@ if [[ "${ONLY_INTERNAL:-0}" != 1 ]]; then
     echo "PROVA NON VALIDA: serve python3 sul computer (xcode-select --install oppure brew install python)"; exit 2
   fi
   python3 -m http.server $PORT_HOST --bind 0.0.0.0 >/dev/null 2>&1 &
-  LISTENER=$!; trap 'kill $LISTENER 2>/dev/null' EXIT; sleep 1
+  LISTENER=$!; sleep 1   # lo ferma finish() all'uscita
   # 1) il listener risponde dall'host stesso
   curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT_HOST/" \
     || { echo "PROVA NON VALIDA: il listener sull'host non risponde"; exit 2; }
@@ -129,24 +179,30 @@ if [[ "${ONLY_INTERNAL:-0}" != 1 ]]; then
   must_reach controllo "host.docker.internal:$PORT_HOST (rete normale)" "nemmeno un container normale raggiunge l'host: il test non può dire nulla" $?
   for from in ssh-trap web-panel db-trap git-trap attacker; do
     tcp $from host.docker.internal $PORT_HOST; record $from "host.docker.internal:$PORT_HOST" bloccato $?
-    tcp $from "$GW" $PORT_HOST;                record $from "gateway $GW:$PORT_HOST" bloccato $?
-    for p in 22 2375 2376; do
-      tcp $from "$GW" $p;                      record $from "gateway $GW:$p" bloccato $?
-    done
   done
+  # Su Linux (computer o CI) l'host è la macchina stessa: si prova ogni suo indirizzo IPv4,
+  # compresi quelli delle reti Docker degli altri progetti. Sul Mac l'host dei container è la
+  # macchina virtuale di Docker Desktop, i cui indirizzi da qui non si vedono.
+  if [[ "$(uname -s)" == Linux ]]; then
+    HOST_ADDRS=$(hostname -I 2>/dev/null || ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+    tested=0
+    for addr in $HOST_ADDRS; do
+      [[ $addr == *:* || $addr == 127.* ]] && continue   # solo IPv4: le reti del progetto non hanno IPv6
+      tested=$((tested+1))
+      docker run --rm decoy/attacker bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/$addr/$PORT_HOST'" >/dev/null 2>&1
+      must_reach controllo "$addr:$PORT_HOST (host, da rete normale)" "nemmeno un container normale raggiunge l'host a $addr: il test non può dire nulla" $?
+      for from in ssh-trap web-panel db-trap git-trap attacker; do
+        for p in $PORT_HOST 22 2375 2376; do
+          tcp $from "$addr" $p;                record $from "host $addr:$p" bloccato $?
+        done
+      done
+    done
+    [[ $tested -gt 0 ]] || { echo "PROVA NON VALIDA: non trovo gli indirizzi IPv4 di questa macchina"; exit 2; }
+  fi
 fi
 
-{
-  echo "# Report di confinamento — $(date '+%Y-%m-%d %H:%M')"
-  echo
-  echo "Generato da \`tests/isolation/check.sh\` su $(uname -s) $(uname -m) / Docker $(docker version -f '{{.Server.Version}}' 2>/dev/null)."
-  [[ "${ONLY_INTERNAL:-0}" == 1 ]] && echo && echo "**Attenzione: eseguito con ONLY_INTERNAL=1, Internet e host NON provati.**"
-  echo
-  echo "| Da | Verso | Atteso | Ottenuto | Esito |"
-  echo "|---|---|---|---|---|"
-  printf '%s\n' "${rows[@]}"
-} > "$REPORT"
-
-echo "== Report scritto in $REPORT"
-if [[ $failures -gt 0 ]]; then echo "FAIL ($failures percorsi non conformi)"; exit 1; fi
+if [[ $failures -gt 0 ]]; then
+  ESITO="FAIL ($failures percorsi non conformi)"; echo "$ESITO"; exit 1
+fi
+ESITO="PASS"
 echo "PASS"

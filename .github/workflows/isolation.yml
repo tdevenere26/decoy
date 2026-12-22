@@ -1,0 +1,127 @@
+# Confinamento, hardening ed e2e delle esche (Teodora, blocco 4).
+# Le catene d'attacco sono in e2e.yml (Roberta); build, coverage e analisi statica andranno in
+# ci.yml (Arianna): un file per responsabile, nessun conflitto di modifica.
+name: isolation
+
+on:
+  push:
+    branches: [main]     # su main gira sempre, qualunque file sia cambiato
+  pull_request:          # MAI pull_request_target: darebbe segreti e permessi a codice non revisionato
+    # nelle pull request gira solo se cambia qualcosa che finisce nelle esche o nei test
+    paths:
+      - docker-compose.yml
+      - .env.example
+      - .dockerignore          # decide cosa entra nelle immagini costruite dalla radice
+      - .github/workflows/isolation.yml
+      - traps/**
+      - ssh-proxy/**
+      - pom.xml
+      - orchestrator/pom.xml   # Maven legge i pom di tutti i moduli anche per costruirne uno solo
+      - .mvn/**
+      - mvnw
+      - scripts/reset-esche.sh
+      - tests/isolation/**
+      - tests/hardening/**
+      - tests/e2e/attacker/**
+      - tests/e2e/ssh-recording.sh
+      - tests/e2e/web-db.sh
+      - tests/e2e/git-pipeline.sh
+  workflow_dispatch:     # pulsante "Run workflow" per lanciarla a mano
+
+# Il token di GitHub può solo leggere il repository: le esche sono codice volutamente vulnerabile.
+permissions:
+  contents: read
+
+# In una pull request un nuovo push annulla l'esecuzione vecchia invece di metterla in coda.
+# Su main no: ogni commit di main deve avere il suo risultato.
+concurrency:
+  group: isolation-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Controllo veloce degli script (solo avvisi veri: --severity=warning). Gli script di Roberta
+  # (chains.sh, sample-stats.sh) li controlla lei.
+  shellcheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Le action sono fissate a un commit preciso, come in e2e.yml: un tag può essere spostato.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # il token non resta salvato nella cartella del progetto
+      - name: shellcheck sugli script di esche e test
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning \
+            scripts/reset-esche.sh \
+            tests/isolation/check.sh tests/hardening/check.sh \
+            tests/e2e/ssh-recording.sh tests/e2e/web-db.sh tests/e2e/git-pipeline.sh \
+            traps/ssh/entrypoint.sh traps/git/entrypoint.sh traps/db/initdb/02-ruoli.sh
+
+  # Ogni job ha la sua macchina, il suo progetto Compose e la sua sottorete (le stesse che gli
+  # script usano anche sul Mac: laboratorio .0, ssh-recording .1, catene .2, hardening .3,
+  # web-db .4, git-pipeline .5, confinamento in CI .6).
+  confinamento:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30  # un container bloccato non tiene occupato il runner per 6 ore
+    env:
+      COMPOSE_PROJECT_NAME: decoy-ci-iso
+      SSH_BACKEND_SUBNET: 10.89.6.0/29
+      SSH_TRAP_BACKEND_IP: 10.89.6.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # le reti "isolated" (nessun indirizzo dell'host sulle reti delle esche) esistono da Docker 28
+      - name: Versione di Docker
+        run: |
+          v=$(docker version -f '{{.Server.Version}}')
+          echo "Docker Engine $v"
+          [ "${v%%.*}" -ge 28 ] || { echo "::error::serve Docker Engine 28 o successivo"; exit 1; }
+      # (--env-file: Compose vuole le variabili anche solo per costruire; le password non
+      # finiscono nelle immagini, arrivano ai container all'avvio)
+      - name: Costruzione delle immagini
+        run: >-
+          docker compose --env-file .env.example --profile tools
+          build ssh-trap ssh-proxy db-trap web-panel git-trap attacker
+      # Senza .env lo script usa credenziali di prova. Prova completa: reti, socket Docker,
+      # Internet e host (su Linux anche ogni indirizzo della macchina).
+      - name: Prova di confinamento
+        run: bash tests/isolation/check.sh
+      - name: Pubblica il report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: confinamento-${{ github.run_id }}
+          path: tests/isolation/report.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+  hardening:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # progetto decoy-hard e sottorete .3: li imposta lo script
+      - name: Privilegi, limiti, ripristino e riavvio
+        run: bash tests/hardening/check.sh
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # ogni script imposta il suo progetto e la sua sottorete. Se uno fallisce gli altri girano
+      # comunque, così si vede subito se il problema è di una sola esca.
+      - name: Esca SSH e registrazione delle sessioni
+        run: bash tests/e2e/ssh-recording.sh
+      - name: Pannello web e database esca
+        if: success() || failure()
+        run: bash tests/e2e/web-db.sh
+      - name: Gitea esca e honeytoken HT-02
+        if: success() || failure()
+        run: bash tests/e2e/git-pipeline.sh

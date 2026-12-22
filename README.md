@@ -3,7 +3,9 @@
 Sistema di deception per il rilevamento delle intrusioni (Ingegneria del Software, Politecnico di Bari, A.A. 2026/2027).
 
 ## Requisiti
-- Docker Desktop (con Compose v2)
+- Docker Desktop (con Compose v2) con Docker Engine 28 o successivo: le reti delle esche sono
+  "isolated", un'opzione che le versioni precedenti non conoscono (`docker version` la mostra
+  alla voce Server → Engine → Version)
 - Java 21 (Eclipse Temurin)
 - Git
 
@@ -33,3 +35,15 @@ bash tests/hardening/check.sh          # privilegi, limiti di risorse, ripristin
 bash scripts/reset-esche.sh            # ripristino delle esche dopo una catena d'attacco
 docker compose down -v                 # spegne tutto e cancella i volumi
 ```
+
+## Integrazione continua
+Un file in `.github/workflows/` per responsabile:
+- `e2e.yml` (Roberta): test dell'orchestratore e catene d'attacco;
+- `isolation.yml` (Teodora): shellcheck, confinamento, hardening ed e2e di esca SSH, pannello,
+  database e Gitea. Gira per ogni commit di `main`; nelle pull request solo se cambiano esche,
+  compose o test. Si può lanciare a mano dalla scheda Actions ("Run workflow");
+- `ci.yml` (Arianna, quando ci sarà): build, coverage e analisi statica.
+
+Ogni prova ha un progetto Compose e una sottorete propri, così si possono lanciare insieme:
+laboratorio `10.89.0.0/29`, `ssh-recording` `.1`, catene `.2`, hardening `.3`, `web-db` `.4`,
+`git-pipeline` `.5`, confinamento in CI `.6`.
