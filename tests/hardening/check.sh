@@ -19,7 +19,7 @@ export COMPOSE_PROJECT_NAME=decoy-hard
 export SSH_BACKEND_SUBNET=10.89.3.0/29 SSH_TRAP_BACKEND_IP=10.89.3.2   # diverse dal laboratorio
 export DECOY_USERS="admin:Prova-Hard-2026"
 export DB_SUPERUSER_PASSWORD=hard-super PANEL_DB_PASSWORD=hard-panel HT01_DB_PASSWORD=hard-ht01
-export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=hard-ht03-ssh
 # Le esche e il proxy: sono i servizi che questa prova avvia e su cui fa le prove dal vivo.
 TRAPS=(ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary)
 DC="docker compose"
@@ -120,6 +120,33 @@ for s in web-panel git-trap; do
     || fail "$s ha ancora delle capability effettive"
 done
 ok "nell'esca SSH NoNewPrivs=1; pannello e Gitea non hanno capability effettive"
+
+echo "== 1b. Nessuna password o honeytoken nelle immagini"
+# Le password arrivano all'avvio (variabili d'ambiente), mai al momento della costruzione: nelle
+# immagini non deve esserci nessuno dei valori usati qui né di quelli di .env.example. Si cerca
+# nel file system di ogni immagine com'è stata costruita (docker export: tar non compresso) e
+# nella sua configurazione (variabili e cronologia della costruzione).
+SECRETS=("${DECOY_USERS#*:}" "$DB_SUPERUSER_PASSWORD" "$PANEL_DB_PASSWORD" "$HT01_DB_PASSWORD" \
+         "$GIT_DEPLOY_PASSWORD" "$HT02_CI_DB_PASSWORD" "$HT03_SSH_DB_PASSWORD")
+while IFS= read -r line; do
+  [[ "$line" =~ ^[A-Z0-9_]*PASSWORD[A-Z0-9_]*=(.+)$ ]] && SECRETS+=("${BASH_REMATCH[1]}")
+  [[ "$line" =~ ^DECOY_USERS=(.+)$ ]] && for e in ${BASH_REMATCH[1]//,/ }; do SECRETS+=("${e#*:}"); done
+done < .env.example
+GREP_ARGS=(); for v in "${SECRETS[@]}"; do [[ ${#v} -ge 6 ]] && GREP_ARGS+=(-e "$v"); done
+[[ ${#GREP_ARGS[@]} -ge 20 ]] || fail "prova non valida: troppo pochi valori da cercare (${#GREP_ARGS[@]})"
+for img in decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/git-trap; do
+  c=$(docker create "$img")
+  # controllo positivo: in ogni immagine Linux c'è la riga di root in /etc/passwd
+  base=$(docker export "$c" | grep -a -c -F 'root:x:0:0:' || true)
+  hits=$(docker export "$c" | grep -a -F -o "${GREP_ARGS[@]}" | sort -u || true)
+  docker rm "$c" >/dev/null
+  [[ "$base" -ge 1 ]] || fail "prova non valida: nel file system di $img non si legge nulla"
+  [[ -z "$hits" ]] || fail "nel file system di $img c'è un segreto: $(head -c 12 <<<"$hits")…"
+  cfg=$(docker image inspect -f '{{json .Config.Env}}' "$img"; docker history --no-trunc --format '{{.CreatedBy}}' "$img")
+  hits=$(grep -F -o "${GREP_ARGS[@]}" <<<"$cfg" | sort -u || true)
+  [[ -z "$hits" ]] || fail "nella configurazione di $img c'è un segreto: $(head -c 12 <<<"$hits")…"
+done
+ok "5 immagini: nessuna delle $(( ${#GREP_ARGS[@]} / 2 )) password e honeytoken nel file system né nella configurazione"
 
 echo "== 2. Limiti di risorse"
 for s in "${TRAPS[@]}"; do

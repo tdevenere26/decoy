@@ -30,11 +30,26 @@ docker compose up -d --build           # avvia esche e servizi
 bash tests/e2e/ssh-recording.sh        # prova end-to-end della registrazione SSH
 bash tests/e2e/web-db.sh               # prova end-to-end pannello web e database esca
 bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
+bash tests/e2e/ssh-honeytoken.sh       # prova end-to-end esca SSH e honeytoken HT-03
 bash tests/isolation/check.sh          # prova di confinamento delle esche
 bash tests/hardening/check.sh          # privilegi, limiti di risorse, ripristino
 bash scripts/reset-esche.sh            # ripristino delle esche dopo una catena d'attacco
 docker compose down -v                 # spegne tutto e cancella i volumi
 ```
+
+## Honeytoken nelle esche
+Ogni honeytoken apre un ruolo del database esca creato solo per lui: nel log del database il nome
+del ruolo dice quale token è stato usato e, quindi, in quale esca l'attaccante l'ha trovato.
+
+| Token | Dove lo trova l'attaccante | Cosa apre | Uso riconosciuto da |
+|---|---|---|---|
+| HT-01 | pannello web, documento `accesso-db-backup.txt` | ruolo `backup` | log del DB: `connection authorized` di `backup` |
+| HT-02 | Gitea esca, cronologia di `infra/deploy-pipeline` | ruolo `ci_deploy` | log del DB: `connection authorized` di `ci_deploy` |
+| HT-03 | esca SSH, `/opt/backup/backup.conf` (riga `DB_PASSWORD`) | ruolo `backup_job` | log del DB: `connection authorized` di `backup_job` |
+
+I valori arrivano all'avvio dal `.env` (in seguito dal catalogo honeytoken), mai dalle immagini:
+lo verifica `tests/hardening/check.sh` (sezione 1b), che li cerca nel file system e nella
+configurazione di ogni immagine.
 
 ## Integrazione continua
 Un file in `.github/workflows/` per responsabile:
@@ -46,4 +61,4 @@ Un file in `.github/workflows/` per responsabile:
 
 Ogni prova ha un progetto Compose e una sottorete propri, così si possono lanciare insieme:
 laboratorio `10.89.0.0/29`, `ssh-recording` `.1`, catene `.2`, hardening `.3`, `web-db` `.4`,
-`git-pipeline` `.5`, confinamento in CI `.6`.
+`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`.
