@@ -1,0 +1,6 @@
+sql_injection: T1190
+path_traversal: T1083
+login_attempt: T1110
+login_success: T1078
+honeytoken_used: T1078
+git_access: T1213.003
