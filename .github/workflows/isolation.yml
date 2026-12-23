@@ -30,6 +30,8 @@ on:
       - tests/e2e/web-db.sh
       - tests/e2e/git-pipeline.sh
       - tests/e2e/ssh-honeytoken.sh
+      - tests/e2e/raccolta-eventi.sh
+      - log-shipper/**
   workflow_dispatch:     # pulsante "Run workflow" per lanciarla a mano
 
 # Il token di GitHub può solo leggere il repository: le esche sono codice volutamente vulnerabile.
@@ -60,12 +62,12 @@ jobs:
             scripts/reset-esche.sh \
             tests/isolation/check.sh tests/hardening/check.sh \
             tests/e2e/ssh-recording.sh tests/e2e/web-db.sh tests/e2e/git-pipeline.sh \
-            tests/e2e/ssh-honeytoken.sh \
+            tests/e2e/ssh-honeytoken.sh tests/e2e/raccolta-eventi.sh \
             traps/ssh/entrypoint.sh traps/git/entrypoint.sh traps/db/initdb/02-ruoli.sh
 
   # Ogni job ha la sua macchina, il suo progetto Compose e la sua sottorete (le stesse che gli
   # script usano anche sul Mac: laboratorio .0, ssh-recording .1, catene .2, hardening .3,
-  # web-db .4, git-pipeline .5, confinamento in CI .6, ssh-honeytoken .7).
+  # web-db .4, git-pipeline .5, confinamento in CI .6, ssh-honeytoken .7, raccolta-eventi .8).
   confinamento:
     runs-on: ubuntu-24.04
     timeout-minutes: 30  # un container bloccato non tiene occupato il runner per 6 ore
@@ -146,3 +148,6 @@ jobs:
       - name: Esca SSH e honeytoken HT-03
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/ssh-honeytoken.sh
+      - name: Raccolta degli eventi delle quattro esche (Fluent Bit e collettore)
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: bash tests/e2e/raccolta-eventi.sh
