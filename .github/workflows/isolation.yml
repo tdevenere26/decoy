@@ -16,7 +16,7 @@ on:
       - traps/**
       - ssh-proxy/**
       - pom.xml
-      - orchestrator/pom.xml   # Maven legge i pom di tutti i moduli anche per costruirne uno solo
+      - orchestrator/**        # l'hardening costruisce e controlla anche l'orchestratore
       - .mvn/**
       - mvnw
       - scripts/reset-esche.sh
@@ -84,7 +84,7 @@ jobs:
       # finiscono nelle immagini, arrivano ai container all'avvio)
       - name: Costruzione delle immagini
         run: >-
-          docker compose --env-file .env.example --profile tools
+          docker compose --progress plain --env-file .env.example --profile tools
           build ssh-trap ssh-proxy db-trap web-panel git-trap attacker
       # Senza .env lo script usa credenziali di prova. Prova completa: reti, socket Docker,
       # Internet e host (su Linux anche ogni indirizzo della macchina).
@@ -106,27 +106,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # Le immagini si costruiscono in un passo a sé, con il log completo (--progress plain): gli
+      # script le costruirebbero con -q, che in caso di errore nasconde il messaggio vero.
+      - name: Costruzione delle immagini
+        run: docker compose --progress plain --env-file .env.example --profile tools build
       # progetto decoy-hard e sottorete .3: li imposta lo script
       - name: Privilegi, limiti, ripristino e riavvio
         run: bash tests/hardening/check.sh
+        env:
+          SKIP_BUILD: 1
 
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      SKIP_BUILD: 1   # le immagini le costruisce il primo passo, con il log completo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # Le immagini si costruiscono in un passo a sé, con il log completo (--progress plain): gli
+      # script le costruirebbero con -q, che in caso di errore nasconde il messaggio vero.
+      - name: Costruzione delle immagini
+        id: build
+        run: docker compose --progress plain --env-file .env.example --profile tools build
       # ogni script imposta il suo progetto e la sua sottorete. Se uno fallisce gli altri girano
       # comunque, così si vede subito se il problema è di una sola esca.
       - name: Esca SSH e registrazione delle sessioni
         run: bash tests/e2e/ssh-recording.sh
       - name: Pannello web e database esca
-        if: success() || failure()
+        if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/web-db.sh
       - name: Gitea esca e honeytoken HT-02
-        if: success() || failure()
+        if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/git-pipeline.sh
       - name: Esca SSH e honeytoken HT-03
-        if: success() || failure()
+        if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/ssh-honeytoken.sh
