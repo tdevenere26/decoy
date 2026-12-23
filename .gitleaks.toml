@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Valori di prova voluti del laboratorio"
+paths = [
+  '''^\.env\.example$''',
+  '''^collector/src/test/resources/log-reali/''',
+]
