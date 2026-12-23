@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://decoy.local/schemas/event.schema.json",
   "title": "Decoy Common Event",
+  "description": "Evento comune di tutte le esche, versione 1. Lo produce il collettore dopo aver tradotto la riga di log grezza della sorgente; trap_id e trap_type li decide il collettore dal token con cui la sorgente si è autenticata (RS3), mai dal contenuto della riga.",
   "type": "object",
   "required": [
     "event_id",
@@ -21,12 +22,13 @@
     "timestamp": {
       "type": "string",
       "format": "date-time",
-      "description": "Data e ora UTC in formato ISO-8601"
+      "description": "Data e ora UTC in formato ISO-8601, decise dalla sorgente"
     },
     "trap_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Nome univoco della trappola sorgente (es. web-panel-01)"
+      "pattern": "^[a-z]+-[0-9]{2}$",
+      "maxLength": 10,
+      "description": "Trappola sorgente, uguale a traps.trap_id nel database eventi (es. web-01)"
     },
     "trap_type": {
       "type": "string",
@@ -45,16 +47,23 @@
         "db_connection",
         "git_access",
         "honeytoken_used",
-        "page_view", 
-        "logout", 
-        "auth_denied", 
+        "page_view",
+        "logout",
+        "auth_denied",
         "recon_404"
       ],
       "description": "Tipo di azione rilevata sulla trappola"
     },
     "session_id": {
       "type": ["string", "null"],
+      "maxLength": 64,
       "description": "ID per collegare piu azioni della stessa sessione"
+    },
+    "chain_run_id": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "maxLength": 20,
+      "description": "Esecuzione della catena di prova a cui appartiene l'evento, quando nota; null per un attacco reale"
     },
     "source_ip": {
       "type": "string",
@@ -63,17 +72,19 @@
     },
     "fingerprint": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "user_agent": { "type": ["string", "null"] },
-        "ssh_banner": { "type": ["string", "null"] }
+        "user_agent": { "type": ["string", "null"], "maxLength": 2000 },
+        "ssh_banner": { "type": ["string", "null"], "maxLength": 255 }
       }
     },
     "honeytoken": {
       "type": ["object", "null"],
       "required": ["token_id", "location"],
+      "additionalProperties": false,
       "properties": {
-        "token_id": { "type": "string" },
-        "location": { "type": "string" }
+        "token_id": { "type": "string", "pattern": "^HT-[0-9]{2}$" },
+        "location": { "type": "string", "minLength": 1, "maxLength": 50 }
       }
     },
     "mitre_technique": {
