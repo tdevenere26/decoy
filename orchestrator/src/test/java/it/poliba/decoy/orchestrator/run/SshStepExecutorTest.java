@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import it.poliba.decoy.orchestrator.chain.Step;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,13 +31,14 @@ class SshStepExecutorTest {
         server.close();
     }
 
-    private SshCommand command(String password, String cmd, Duration timeout) {
-        return new SshCommand("127.0.0.1", server.port(), TestSshServer.USER, password, cmd, timeout);
+    /** Step SSH con valori già pronti (niente ${variabili}): l'executor li usa così come sono. */
+    private Step.Ssh step(String host, int port, String password, String cmd, int timeoutSeconds) {
+        return new Step.Ssh("uno", "ssh", host + ":" + port, TestSshServer.USER, password, cmd, timeoutSeconds, Map.of());
     }
 
     @Test
     void restituisceLOutputDelComando() throws Exception {
-        String out = executor.execute(command(TestSshServer.PASSWORD, "cat notes", Duration.ofSeconds(10)));
+        String out = executor.execute(step("127.0.0.1", server.port(), TestSshServer.PASSWORD, "cat notes", 10), Map.of());
 
         assertEquals("TODO\n- vedi /opt/backup/backup.conf\n", out);
     }
@@ -43,7 +46,7 @@ class SshStepExecutorTest {
     @Test
     void unCodiceDUscitaDiversoDaZeroEUnFallimentoConLoStderr() {
         StepFailedException ex = assertThrows(StepFailedException.class,
-                () -> executor.execute(command(TestSshServer.PASSWORD, "false", Duration.ofSeconds(10))));
+                () -> executor.execute(step("127.0.0.1", server.port(), TestSshServer.PASSWORD, "false", 10), Map.of()));
 
         assertEquals("il comando è terminato con codice 1: permesso negato", ex.getMessage());
     }
@@ -51,7 +54,7 @@ class SshStepExecutorTest {
     @Test
     void unaPasswordSbagliataEUnFallimentoChiaroESenzaLaPassword() {
         StepFailedException ex = assertThrows(StepFailedException.class,
-                () -> executor.execute(command("sbagliata", "cat notes", Duration.ofSeconds(10))));
+                () -> executor.execute(step("127.0.0.1", server.port(), "sbagliata", "cat notes", 10), Map.of()));
 
         assertTrue(ex.getMessage().startsWith("SSH non riuscito"), ex.getMessage());
         assertFalse(ex.getMessage().contains("sbagliata"), "la password non deve finire nei messaggi");
@@ -61,7 +64,7 @@ class SshStepExecutorTest {
     void unComandoBloccatoSiFermaAlTimeout() {
         Instant start = Instant.now();
         StepFailedException ex = assertThrows(StepFailedException.class,
-                () -> executor.execute(command(TestSshServer.PASSWORD, "sleep", Duration.ofSeconds(2))));
+                () -> executor.execute(step("127.0.0.1", server.port(), TestSshServer.PASSWORD, "sleep", 2), Map.of()));
 
         assertEquals("tempo scaduto (2 s) durante il comando", ex.getMessage());
         assertTrue(Duration.between(start, Instant.now()).toSeconds() < 5, "deve fermarsi vicino ai 2 s");
@@ -72,8 +75,8 @@ class SshStepExecutorTest {
         int closedPort = server.port();
         server.close(); // nessuno ascolta più su quella porta
 
-        StepFailedException ex = assertThrows(StepFailedException.class, () -> executor.execute(
-                new SshCommand("127.0.0.1", closedPort, "admin", "x", "cat notes", Duration.ofSeconds(5))));
+        StepFailedException ex = assertThrows(StepFailedException.class,
+                () -> executor.execute(step("127.0.0.1", closedPort, "x", "cat notes", 5), Map.of()));
         assertTrue(ex.getMessage().startsWith("SSH non riuscito"), ex.getMessage());
     }
 }

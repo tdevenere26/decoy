@@ -4,7 +4,7 @@ import it.poliba.decoy.orchestrator.chain.Chain;
 import it.poliba.decoy.orchestrator.chain.ChainLoader;
 import it.poliba.decoy.orchestrator.chain.InvalidChainException;
 import it.poliba.decoy.orchestrator.run.ChainRunner;
-import it.poliba.decoy.orchestrator.run.SshStepExecutor;
+import it.poliba.decoy.orchestrator.run.StepExecutors;
 import it.poliba.decoy.orchestrator.run.StepFailedException;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -77,15 +77,12 @@ public final class Main {
             LOG.error("{}: file non leggibile ({})", file, ex.toString());
             return INVALID;
         }
-        try (SshStepExecutor ssh = new SshStepExecutor()) {
-            new ChainRunner(ssh).run(chain);
+        try (StepExecutors executors = new StepExecutors()) {
+            new ChainRunner(executors).run(chain);
             return OK;
         } catch (StepFailedException ex) {
             LOG.error("catena {} interrotta: {}", chain.scenarioId(), ex.getMessage());
             return STEP_FAILED;
-        } catch (IOException ex) {
-            LOG.warn("chiusura del client SSH: {}", ex.toString()); // la catena era già finita bene
-            return OK;
         }
     }
 }
