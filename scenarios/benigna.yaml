@@ -1,0 +1,33 @@
+scenario_id: benigna
+description: Un utente normale accede al pannello e cerca un cliente
+allowed_targets:
+  - intranet.local:80
+
+vars:
+  web_user: l.caputo
+  web_password: Primavera26
+
+steps:
+  - id: login
+    type: http
+    target: intranet.local:80
+    method: POST
+    path: /login
+    form:
+      username: ${web_user}
+      password: ${web_password}
+    expected_status: 302
+    timeout_seconds: 15
+
+  - id: cerca-cliente
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /clienti
+    query:
+      q: Rossi
+    expected_status: 200
+    timeout_seconds: 15
+
+expected:
+  alerts: []
