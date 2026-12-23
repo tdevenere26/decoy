@@ -1,0 +1,22 @@
+{
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "timestamp": "2026-11-25T19:00:00Z",
+  "trap_id": "ssh-decoy-01",
+  "trap_type": "ssh",
+  "event_type": "ssh_command",
+  "session_id": "sess-98765",
+  "source_ip": "172.28.0.10",
+  "fingerprint": {
+    "user_agent": null,
+    "ssh_banner": "SSH-2.0-OpenSSH_8.9p1"
+  },
+  "honeytoken": {
+    "token_id": "HT-02",
+    "location": "web-panel:/admin/config"
+  },
+  "mitre_technique": "T1078",
+  "payload": {
+    "command": "cat /etc/passwd",
+    "exit_code": 0
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://decoy.local/schemas/event.schema.json",
+  "title": "Decoy Common Event",
+  "type": "object",
+  "required": [
+    "event_id",
+    "timestamp",
+    "trap_id",
+    "trap_type",
+    "event_type",
+    "source_ip"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificativo univoco dell'evento"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data e ora UTC in formato ISO-8601"
+    },
+    "trap_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Nome univoco della trappola sorgente (es. web-panel-01)"
+    },
+    "trap_type": {
+      "type": "string",
+      "enum": ["web", "ssh", "db", "git"],
+      "description": "Categoria della trappola"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "login_attempt",
+        "login_success",
+        "sql_injection",
+        "path_traversal",
+        "ssh_session_state",
+        "ssh_command",
+        "db_connection",
+        "git_access",
+        "honeytoken_used",
+        "page_view", 
+        "logout", 
+        "auth_denied", 
+        "recon_404"
+      ],
+      "description": "Tipo di azione rilevata sulla trappola"
+    },
+    "session_id": {
+      "type": ["string", "null"],
+      "description": "ID per collegare piu azioni della stessa sessione"
+    },
+    "source_ip": {
+      "type": "string",
+      "format": "ipv4",
+      "description": "Indirizzo IP dell'attaccante nella rete interna"
+    },
+    "fingerprint": {
+      "type": "object",
+      "properties": {
+        "user_agent": { "type": ["string", "null"] },
+        "ssh_banner": { "type": ["string", "null"] }
+      }
+    },
+    "honeytoken": {
+      "type": ["object", "null"],
+      "required": ["token_id", "location"],
+      "properties": {
+        "token_id": { "type": "string" },
+        "location": { "type": "string" }
+      }
+    },
+    "mitre_technique": {
+      "type": ["string", "null"],
+      "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$",
+      "description": "Codice tecnica MITRE ATT&CK (es. T1190, T1552.001)"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Dettagli specifici dell'azione (comando, query SQL, file scaricato)"
+    }
+  }
+}
