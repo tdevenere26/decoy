@@ -1,5 +1,11 @@
 package it.poliba.decoy.sshproxy;
 
+import tools.jackson.databind.json.JsonMapper;
+
+import tools.jackson.databind.JsonNode;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,6 +44,7 @@ class ProxyServerTest {
 
     @TempDir Path recordings;
     @TempDir Path keys;
+    @TempDir Path logs;
 
     private FakeTarget target;
     private SshClient proxyToTarget;
@@ -56,7 +63,8 @@ class ProxyServerTest {
     private void start(FakeTarget fake) throws Exception {
         target = fake;
         ProxyConfig cfg = new ProxyConfig(
-                0, "127.0.0.1", target.port(), recordings, keys.resolve("hostkey.pem"),
+                0, "127.0.0.1", target.port(), recordings, logs.resolve("events.jsonl"),
+                keys.resolve("hostkey.pem"),
                 "OpenSSH_9.2p1 Debian-2+deb12u10", Duration.ofSeconds(5));
         proxyToTarget = ProxyServer.createTargetClient();
         CoreModuleProperties.NIO_WORKERS.set(proxyToTarget, 1);
@@ -300,5 +308,72 @@ class ProxyServerTest {
             assertThrows(Exception.class, () -> s.startRemotePortForwarding(
                     new SshdSocketAddress("0.0.0.0", 0), new SshdSocketAddress("127.0.0.1", 9)));
         }
+    }
+
+    /** Eventi di sessione scritti dal proxy, attendendo che compaiano (sono scritti da altri thread). */
+    private List<JsonNode> events(int atLeast) throws Exception {
+        Path f = logs.resolve("events.jsonl");
+        for (int i = 0; i < 50; i++) {
+            if (Files.exists(f) && Files.readAllLines(f).size() >= atLeast) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        JsonMapper json = JsonMapper.builder().build();
+        return Files.readAllLines(f).stream().map(json::readTree).toList();
+    }
+
+    private static List<String> types(List<JsonNode> ev) {
+        return ev.stream().map(e -> e.get("type").asString()).toList();
+    }
+
+    @Test
+    void loginFallitoDiventaUnEventoSenzaPassword() throws Exception {
+        assertThrows(Exception.class, () -> login("password-sbagliata-123"));
+        List<JsonNode> ev = events(1);
+        assertEquals(List.of("ssh.auth.failed"), types(ev));
+        JsonNode e = ev.get(0);
+        assertEquals(FakeTarget.USER, e.get("username").asString());
+        assertEquals("127.0.0.1", e.get("src_ip").asString());
+        assertEquals("credenziali-errate", e.get("details").get("reason").asString());
+        assertTrue(e.get("client_version").asString().startsWith("SSH-2.0-"), e.toString());
+        assertTrue(e.get("conn").asString().startsWith("ssh-"), e.toString());
+        assertFalse(Files.readString(logs.resolve("events.jsonl")).contains("password-sbagliata-123"));
+    }
+
+    @Test
+    void comandoProduceLoginAperturaEChiusuraConLaStessaConnessione() throws Exception {
+        try (ClientSession s = login(FakeTarget.PASSWORD);
+                ChannelExec ch = s.createExecChannel("exit 3")) {
+            ch.open().verify(T);
+            ch.waitFor(EnumSet.of(ClientChannelEvent.CLOSED), T);
+        }
+        List<JsonNode> ev = events(3);
+        assertEquals(List.of("ssh.auth.success", "ssh.session.open", "ssh.session.close"), types(ev));
+        String conn = ev.get(0).get("conn").asString();
+        assertTrue(ev.stream().allMatch(e -> e.get("conn").asString().equals(conn)), ev.toString());
+        assertEquals("exit 3", ev.get(1).get("details").get("command").asString());
+        assertEquals(3, ev.get(2).get("details").get("exit").asInt());
+        String cast = onlyCastFile().getFileName().toString();
+        assertEquals(cast, ev.get(1).get("details").get("recording").asString());
+        assertEquals(cast, ev.get(2).get("details").get("recording").asString());
+    }
+
+    @Test
+    void usernameConACapoNonCreaRigheFinte() throws Exception {
+        String evil = "root\n{\"type\":\"ssh.auth.success\"}";
+        ClientSession s = attacker.connect(evil, "127.0.0.1", proxy.getPort()).verify(T).getSession();
+        s.addPasswordIdentity("x");
+        assertThrows(Exception.class, () -> s.auth().verify(T));
+        s.close(true);
+        List<JsonNode> ev = events(1);
+        assertEquals(List.of("ssh.auth.failed"), types(ev));
+        assertEquals(evil, ev.get(0).get("username").asString());
+        assertEquals(1, Files.readAllLines(logs.resolve("events.jsonl")).size());
+    }
+
+    private Path onlyCastFile() throws Exception {
+        onlyCast();
+        return casts().get(0);
     }
 }

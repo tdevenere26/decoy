@@ -17,7 +17,7 @@ Collettore Spring Boot degli eventi (passo 3 di Libera, RF9 RS3). Responsabile: 
 | web-01 | `events.jsonl` del pannello | login, SQL injection, path traversal, pagine, 404, accesso negato |
 | db-01 | log `jsonlog` di PostgreSQL | uso di HT-01/02/03 (login con il ruolo del token), login falliti |
 | git-01 | `access.log` di Gitea | clone/push, login, accessi negati, 404 |
-| ssh-01 | (prossima PR: eventi del proxy SSH) | |
+| ssh-01 | `events.jsonl` del proxy SSH (fuori dall'esca) | login riusciti e falliti, apertura e chiusura di shell e comandi con la registrazione .cast |
 
 Righe ignorate (non sono azioni dell'attaccante): connessioni locali del database, quelle del
 pannello web (ruolo `panel_app`), comandi SQL e disconnessioni, il seguito di un clone.

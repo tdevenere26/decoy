@@ -28,10 +28,12 @@ final class TargetAuthenticator implements PasswordAuthenticator {
 
     private final SshClient client;
     private final ProxyConfig config;
+    private final SessionEvents events;
 
-    TargetAuthenticator(SshClient client, ProxyConfig config) {
+    TargetAuthenticator(SshClient client, ProxyConfig config, SessionEvents events) {
         this.client = client;
         this.config = config;
+        this.events = events;
     }
 
     /**
@@ -70,6 +72,7 @@ final class TargetAuthenticator implements PasswordAuthenticator {
         close(target);
         // la password NON va nel log: il mascheramento delle credenziali è compito del collettore
         LOG.info("login-fallito user={} from={} motivo={}", LogSafe.of(username), from, reason);
+        events.authFailed(session, username, reason);
         return false;
     }
 
@@ -82,6 +85,7 @@ final class TargetAuthenticator implements PasswordAuthenticator {
         close(previous);
         session.addCloseFutureListener(f -> close(target));
         LOG.info("login-riuscito user={} from={}", LogSafe.of(username), from);
+        events.authSucceeded(session, username);
         return true;
     }
 

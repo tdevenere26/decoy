@@ -40,6 +40,7 @@ class CollectorIntegrationTest {
     static final String WEB = "web-token-di-prova-0123456789abcdef";
     static final String DB = "db-token-di-prova-0123456789abcdefgh";
     static final String GIT = "git-token-di-prova-0123456789abcdefg";
+    static final String SSH = "ssh-token-di-prova-0123456789abcdefg";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Container
@@ -56,7 +57,7 @@ class CollectorIntegrationTest {
         r.add("decoy.collector.tokens[web-01]", () -> WEB);
         r.add("decoy.collector.tokens[db-01]", () -> DB);
         r.add("decoy.collector.tokens[git-01]", () -> GIT);
-        r.add("decoy.collector.tokens[ssh-01]", () -> "");
+        r.add("decoy.collector.tokens[ssh-01]", () -> SSH);
         r.add("decoy.collector.max-records", () -> 200);
     }
 
@@ -111,9 +112,9 @@ class CollectorIntegrationTest {
     }
 
     @Test
-    void sorgenteSenzaTokenConfiguratoESpenta() {
-        long ssh = db.sql("SELECT count(*) FROM trap_tokens WHERE trap_id = 'ssh-01'").query(Long.class).single();
-        assertEquals(0, ssh);
+    void quattroSorgentiAttive() {
+        assertEquals(List.of("db-01", "git-01", "ssh-01", "web-01"),
+                db.sql("SELECT trap_id FROM trap_tokens ORDER BY trap_id").query(String.class).list());
     }
 
     @Test
@@ -124,16 +125,21 @@ class CollectorIntegrationTest {
     }
 
     @Test
-    void lePrimeTreEscheConLeRigheVere() throws Exception {
+    void leQuattroEscheConLeRigheVere() throws Exception {
         JsonNode w = json(post(WEB, body(lines("web-events.jsonl"))));
         JsonNode d = json(post(DB, body(lines("db-postgres.json"))));
         JsonNode g = json(post(GIT, body(lines("git-access.log"))));
+        JsonNode s = json(post(SSH, body(lines("ssh-events.jsonl"))));
         assertEquals("{\"accepted\":8,\"duplicates\":0,\"ignored\":0,\"rejected\":0}", w.toString());
         assertEquals("{\"accepted\":4,\"duplicates\":0,\"ignored\":116,\"rejected\":0}", d.toString());
         assertEquals("{\"accepted\":3,\"duplicates\":0,\"ignored\":2,\"rejected\":0}", g.toString());
+        assertEquals("{\"accepted\":7,\"duplicates\":0,\"ignored\":0,\"rejected\":0}", s.toString());
         assertEquals(8, count("trap_id = 'web-01' AND trap_type = 'web'"));
         assertEquals(4, count("trap_id = 'db-01' AND trap_type = 'db'"));
         assertEquals(3, count("trap_id = 'git-01' AND trap_type = 'git'"));
+        assertEquals(7, count("trap_id = 'ssh-01' AND trap_type = 'ssh'"));
+        // tre connessioni SSH (password sbagliata, comando, shell): tre sessioni collegate agli eventi
+        assertEquals(3L, db.sql("SELECT count(*) FROM sessions WHERE trap_id = 'ssh-01'").query(Long.class).single());
         assertEquals(List.of("HT-01", "HT-02", "HT-03"), db.sql(
                 "SELECT honeytoken_id FROM events WHERE event_type = 'honeytoken_used' ORDER BY honeytoken_id")
                 .query(String.class).list());
