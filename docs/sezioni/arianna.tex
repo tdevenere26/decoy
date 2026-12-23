@@ -1,0 +1,25 @@
+\chapter{Dashboard, API e qualità}
+\label{ch:arianna}
+
+\section{API e controllo degli accessi}
+L'API, realizzata con Spring Boot, legge dal database degli eventi trappole, eventi,
+allarmi, sessioni e catalogo degli honeytoken, senza mai restituire il valore dei token.
+Ogni richiesta richiede l'autenticazione (RS4). L'API non \`e collegata alla rete delle esche.
+
+\section{Dashboard}
+La dashboard, scritta in React e TypeScript, mostra eventi, allarmi, trappole e token.
+Riceve gli eventi tramite Server-Sent Events e, come ripiego, ricarica i dati ogni 2,5 secondi.
+
+\section{Replay delle sessioni SSH}
+Le registrazioni sono mostrate come testo inerte (RF5, RS2): il server rimuove le sequenze
+di controllo del terminale e React visualizza il contenuto senza interpretare HTML o script.
+
+\section{Controlli automatici}
+La pipeline esegue test e copertura Java, test della dashboard, analisi statica,
+analisi delle dipendenze e ricerca di segreti. Le vulnerabilit\`a volute delle esche
+sono analizzate separatamente e non bloccano la build.
+
+\section{Limiti}
+Creazione e revoca dei token non sono ancora disponibili. L'API usa l'utente principale
+del database: la connessione in sola lettura non sostituisce un utente con soli permessi
+di lettura. Il funzionamento va confermato con i risultati dei test.
