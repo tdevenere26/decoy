@@ -18,6 +18,9 @@ cp .env.example .env    # la prima volta; poi cambia le password
 Il file `.env` non va su Git. **Dopo ogni `git pull` confronta il tuo `.env` con `.env.example`**:
 se sono comparse variabili nuove (per esempio quelle del database esca), aggiungile, altrimenti
 `docker compose` si ferma con il messaggio "copia .env.example in .env".
+Fanno eccezione le variabili del collettore (`EVENTS_DB_PASSWORD`, `COLLECTOR_TOKEN_*`): se
+mancano `docker compose` parte lo stesso, ma il database eventi non si crea e le sorgenti senza
+token restano spente (lo dice `docker compose logs collector`).
 
 `./mvnw verify` ha bisogno di Docker acceso: i test del pannello web avviano un PostgreSQL vero.
 Con Docker spento i test **falliscono** (non vengono saltati): è voluto, così un `BUILD SUCCESS`
@@ -32,6 +35,7 @@ bash tests/e2e/web-db.sh               # prova end-to-end pannello web e databas
 bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
 bash tests/e2e/ssh-honeytoken.sh       # prova end-to-end esca SSH e honeytoken HT-03
 bash tests/collector/db-schema.sh      # database eventi da zero con gli esempi dello schema
+bash tests/collector/compose.sh        # collettore nel docker-compose: token, reti, eventi
 bash tests/isolation/check.sh          # prova di confinamento delle esche
 bash tests/hardening/check.sh          # privilegi, limiti di risorse, ripristino
 bash scripts/reset-esche.sh            # ripristino delle esche dopo una catena d'attacco

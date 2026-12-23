@@ -161,7 +161,7 @@ services:
         aliases: [git.corp.local]
 
   # Segnaposto sulla rete di gestione, usato solo dai test d'isolamento:
-  # le esche NON devono raggiungerlo. Sarà sostituito dal collettore di Libera.
+  # le esche NON devono raggiungerlo (come non devono raggiungere il collettore).
   mgmt-canary:
     image: busybox:1.37
     command: ["httpd", "-f", "-p", "8080"]
@@ -170,6 +170,53 @@ services:
     mem_limit: 32m
     pids_limit: 16
     networks: [mgmt-net]
+
+  # Collettore degli eventi (passo 3 di Libera, RF9 RS3). Riceve le righe di log delle esche da
+  # Fluent Bit, autenticate con un token per sorgente, e le salva come eventi comuni.
+  # Sta su mgmt-net (dove arriva Fluent Bit) e su events-net (dove c'è solo il suo database):
+  # nessuna esca è su queste reti. I token arrivano dal .env SOLO qui e a Fluent Bit.
+  # Valori vuoti (":-") e non obbligatori (":?"): le prove delle esche, che non avviano il
+  # collettore, non devono doverli conoscere. Senza password il database eventi non si crea e il
+  # collettore non parte; una sorgente senza token resta spenta (lo dice il log del collettore).
+  collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    image: decoy/collector
+    environment:
+      EVENTS_DB_URL: jdbc:postgresql://events-db:5432/decoy_events
+      EVENTS_DB_USER: collector
+      EVENTS_DB_PASSWORD: ${EVENTS_DB_PASSWORD:-}
+      COLLECTOR_TOKEN_WEB: ${COLLECTOR_TOKEN_WEB:-}
+      COLLECTOR_TOKEN_SSH: ${COLLECTOR_TOKEN_SSH:-}
+      COLLECTOR_TOKEN_DB: ${COLLECTOR_TOKEN_DB:-}
+      COLLECTOR_TOKEN_GIT: ${COLLECTOR_TOKEN_GIT:-}
+    <<: *minimi-privilegi                # utente normale, nessuna capability
+    read_only: true
+    tmpfs: [/tmp:size=64m]               # cartella di lavoro di Tomcat
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 200
+    networks: [mgmt-net, events-net]
+    depends_on: [events-db]
+
+  # Database degli eventi: separato dal database esca (piano, passo 7). Gira direttamente come
+  # utente postgres (user:), così non gli serve nessuna capability.
+  events-db:
+    build: collector/db
+    image: decoy/events-db
+    user: postgres
+    environment:
+      POSTGRES_DB: decoy_events
+      POSTGRES_USER: collector
+      POSTGRES_PASSWORD: ${EVENTS_DB_PASSWORD:-}
+    <<: *minimi-privilegi
+    volumes:
+      - events-data:/var/lib/postgresql/data
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 200
+    networks: [events-net]
 
   # Attaccante di prova (si avvia solo a richiesta: docker compose run --rm attacker).
   attacker:
@@ -220,6 +267,7 @@ networks:
       config:
         - subnet: ${SSH_BACKEND_SUBNET:-10.89.0.0/29}
   mgmt-net: *rete-isolata
+  events-net: *rete-isolata   # solo collettore <-> database eventi
   # Rete verso il computer per la dashboard (la collega Arianna): NON interna, perché da qui la
   # dashboard pubblica la sua porta. Senza subnet fissa: ogni progetto Compose (laboratorio,
   # test, CI) ne crea una sua, e con una subnet fissa il secondo progetto avviato non partirebbe.
@@ -232,3 +280,4 @@ volumes:
   db-logs:
   web-logs:
   git-logs:
+  events-data:
