@@ -21,7 +21,7 @@ Bit arrivano nelle PR successive.
 ### Prove
 - `./mvnw -pl common,collector -am verify`: 37 test. Gli adattatori usano righe di log **vere**
   delle esche, raccolte dopo un attacco di prova sul laboratorio.
-- `bash tests/collector/compose.sh`: 14 OK. 401 senza token, righe vere -> 8 + 4 + 3 eventi con
+- `bash tests/collector/compose.sh`: 13 OK. 401 senza token, righe vere -> 8 + 4 + 3 eventi con
   l'origine giusta, HT-01/02/03, nessun doppione, collettore irraggiungibile dalla rete delle
   esche, database eventi irraggiungibile dalla rete di gestione, cambio di token.
 - `tests/hardening/check.sh` controlla anche le due immagini nuove e i token del collettore.
