@@ -1,4 +1,4 @@
-# Schema evento e database eventi (area di Libera: passi 1-2; correzioni del passo 8 di Teodora).
+# Schema evento, database eventi e collettore (area di Libera: passi 1-3; passo 8 di Teodora).
 # Un file per area, come e2e.yml (Roberta) e isolation.yml (Teodora): nessun conflitto di modifica.
 name: eventi
 
@@ -13,6 +13,10 @@ on:
       - common/**
       - collector/**
       - tests/collector/**
+      - docker-compose.yml       # servizi collector e events-db, reti
+      - .env.example
+      - .dockerignore
+      - tests/e2e/attacker/**    # la prova del collettore usa la stessa immagine come client
       - pom.xml
       - .mvn/**
       - mvnw
@@ -29,7 +33,7 @@ concurrency:
 jobs:
   schema-e-database:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       # Stesse action e stessi commit di e2e.yml e isolation.yml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -42,13 +46,23 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: shellcheck sullo script del database eventi
-        run: shellcheck --severity=warning tests/collector/db-schema.sh
+      - name: shellcheck sugli script del collettore
+        run: shellcheck --severity=warning tests/collector/db-schema.sh tests/collector/compose.sh
 
-      # Gli esempi di schemas/examples devono essere validi e gli eventi sbagliati respinti
-      - name: Test dello schema evento
-        run: ./mvnw -B -pl common verify
+      # Schema evento (esempi validi, eventi sbagliati respinti), adattatori con le righe di log
+      # vere delle esche, collettore contro un PostgreSQL vero (Testcontainers)
+      - name: Test dello schema evento e del collettore
+        run: ./mvnw -B -pl common,collector -am verify
 
       # Lo schema SQL si crea da zero e gli stessi esempi entrano nel database
       - name: Database eventi da zero con gli esempi
         run: bash tests/collector/db-schema.sh
+
+      - name: Costruzione delle immagini del collettore
+        run: docker compose --progress plain --env-file .env.example --profile tools build collector events-db attacker
+
+      # Collettore nel docker-compose: token, reti, righe vere delle esche, cambio del token
+      - name: Collettore nel docker-compose
+        run: bash tests/collector/compose.sh
+        env:
+          SKIP_BUILD: 1

@@ -17,6 +17,9 @@ on:
       - ssh-proxy/**
       - pom.xml
       - orchestrator/**        # l'hardening costruisce e controlla anche l'orchestratore
+      - collector/**           # ...e il collettore con il database eventi
+      - common/**
+      - schemas/event.schema.json
       - .mvn/**
       - mvnw
       - scripts/reset-esche.sh

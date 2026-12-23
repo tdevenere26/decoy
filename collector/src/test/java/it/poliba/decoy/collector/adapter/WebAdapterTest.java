@@ -1,0 +1,77 @@
+package it.poliba.decoy.collector.adapter;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.node.ObjectNode;
+
+class WebAdapterTest {
+
+    private final WebAdapter adapter = new WebAdapter();
+
+    private List<ObjectNode> translateAll() {
+        return RealLogs.lines("web-events.jsonl").stream()
+                .map(l -> adapter.translate(l).orElseThrow()).toList();
+    }
+
+    @Test
+    void ogniRigaVeraDelPannelloDiventaIlTipoGiusto() {
+        List<String> types = translateAll().stream().map(e -> e.get("event_type").asString()).toList();
+        assertEquals(List.of("login_attempt", "login_success", "sql_injection", "path_traversal",
+                "path_traversal", "page_view", "logout", "auth_denied"), types);
+    }
+
+    @Test
+    void campiComuniDallaRiga() {
+        ObjectNode e = translateAll().get(0);
+        assertEquals("2026-12-23T09:59:24.785713036Z", e.get("timestamp").asString());
+        assertEquals("172.21.0.6", e.get("source_ip").asString());
+        assertEquals("sqlmap/1.8", e.get("fingerprint").get("user_agent").asString());
+        assertEquals("web.login.failed", e.get("payload").get("source_type").asString());
+        assertEquals("admin", e.get("payload").get("username").asString());
+    }
+
+    @Test
+    void ilCampoTrapDellaRigaNonDecideLOrigine() {
+        // l'adattatore non scrive trap_id/trap_type: li mette il collettore dal token
+        ObjectNode e = translateAll().get(0);
+        assertFalse(e.has("trap_id"));
+        assertFalse(e.has("trap_type"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"zzz' UNION SELECT 1 --", "a\" or 1=1", "x; drop table clienti",
+            "1 /* commento */", "SELECT", "pg_sleep(5)"})
+    void ricercheConSqlInjection(String q) {
+        assertTrue(WebAdapter.isSqlInjection(q), q);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Rossi", "via Roma 3", "Selezione Srl", "unione sportiva", "Ferramenta Bianchi"})
+    void ricercheNormali(String q) {
+        assertFalse(WebAdapter.isSqlInjection(q), q);
+    }
+
+    @Test
+    void rigaNonJsonRespinta() {
+        assertThrows(BadLineException.class, () -> adapter.translate("non sono json"));
+    }
+
+    @Test
+    void tipoSconosciutoRespinto() {
+        assertThrows(BadLineException.class, () -> adapter.translate(
+                "{\"ts\":\"2026-12-23T09:59:24Z\",\"type\":\"web.altro\",\"src_ip\":\"10.0.0.1\",\"details\":{}}"));
+    }
+
+    @Test
+    void dataNonIsoRespinta() {
+        assertThrows(BadLineException.class, () -> adapter.translate(
+                "{\"ts\":\"ieri\",\"type\":\"web.logout\",\"src_ip\":\"10.0.0.1\",\"details\":{}}"));
+    }
+}

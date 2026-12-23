@@ -131,10 +131,12 @@ SECRETS=("${DECOY_USERS#*:}" "$DB_SUPERUSER_PASSWORD" "$PANEL_DB_PASSWORD" "$HT0
 while IFS= read -r line; do
   [[ "$line" =~ ^[A-Z0-9_]*PASSWORD[A-Z0-9_]*=(.+)$ ]] && SECRETS+=("${BASH_REMATCH[1]}")
   [[ "$line" =~ ^DECOY_USERS=(.+)$ ]] && for e in ${BASH_REMATCH[1]//,/ }; do SECRETS+=("${e#*:}"); done
+  [[ "$line" =~ ^COLLECTOR_TOKEN_[A-Z]+=(.+)$ ]] && SECRETS+=("${BASH_REMATCH[1]}")
 done < .env.example
 GREP_ARGS=(); for v in "${SECRETS[@]}"; do [[ ${#v} -ge 6 ]] && GREP_ARGS+=(-e "$v"); done
-[[ ${#GREP_ARGS[@]} -ge 20 ]] || fail "prova non valida: troppo pochi valori da cercare (${#GREP_ARGS[@]})"
-for img in decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/git-trap; do
+[[ ${#GREP_ARGS[@]} -ge 36 ]] || fail "prova non valida: troppo pochi valori da cercare (${#GREP_ARGS[@]})"
+IMAGES=(decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/git-trap decoy/collector decoy/events-db)
+for img in "${IMAGES[@]}"; do
   c=$(docker create "$img")
   # controllo positivo: in ogni immagine Linux c'è la riga di root in /etc/passwd
   base=$(docker export "$c" | grep -a -c -F 'root:x:0:0:' || true)
@@ -146,7 +148,7 @@ for img in decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/gi
   hits=$(grep -F -o "${GREP_ARGS[@]}" <<<"$cfg" | sort -u || true)
   [[ -z "$hits" ]] || fail "nella configurazione di $img c'è un segreto: $(head -c 12 <<<"$hits")…"
 done
-ok "5 immagini: nessuna delle $(( ${#GREP_ARGS[@]} / 2 )) password e honeytoken nel file system né nella configurazione"
+ok "${#IMAGES[@]} immagini: nessuna delle $(( ${#GREP_ARGS[@]} / 2 )) password, honeytoken e token del collettore nel file system né nella configurazione"
 
 echo "== 2. Limiti di risorse"
 for s in "${TRAPS[@]}"; do
