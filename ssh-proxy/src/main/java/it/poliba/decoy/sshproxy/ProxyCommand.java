@@ -51,6 +51,7 @@ final class ProxyCommand implements Command {
     private final Path recordingsDir;
     private final Duration timeout;
     private final String command; // null = shell interattiva
+    private final SessionEvents events;
 
     private InputStream in;
     private OutputStream out;
@@ -60,10 +61,11 @@ final class ProxyCommand implements Command {
     private volatile AsciicastWriter recorder;
     private volatile boolean destroyed;
 
-    ProxyCommand(Path recordingsDir, Duration timeout, String command) {
+    ProxyCommand(Path recordingsDir, Duration timeout, String command, SessionEvents events) {
         this.recordingsDir = recordingsDir;
         this.timeout = timeout;
         this.command = command;
+        this.events = events;
     }
 
     @Override public void setInputStream(InputStream in) { this.in = in; }
@@ -99,6 +101,7 @@ final class ProxyCommand implements Command {
                             hostOf(session.getClientAddress()), Instant.now().getEpochSecond(),
                             cols, rows, term, command),
                     System::nanoTime);
+            events.sessionOpened(session, recorder.file(), command, pty);
 
             PtyCapableChannelSession ch = command == null
                     ? target.createShellChannel()
@@ -135,9 +138,14 @@ final class ProxyCommand implements Command {
             errPump.join(DRAIN);
             Integer status = ch.getExitStatus();
             LOG.info("sessione-chiusa file={} exit={}", recorder.file().getFileName(), status);
-            finish(status == null ? NO_EXIT_STATUS : status);
+            int exit = status == null ? NO_EXIT_STATUS : status;
+            events.sessionClosed(session, recorder.file(), exit);
+            finish(exit);
         } catch (IOException | RuntimeException e) {
             LOG.warn("errore-sessione: {}", e.toString());
+            if (recorder != null) {
+                events.sessionClosed(session, recorder.file(), NO_EXIT_STATUS);
+            }
             finish(NO_EXIT_STATUS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
