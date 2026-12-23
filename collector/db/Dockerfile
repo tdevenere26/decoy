@@ -1,0 +1,5 @@
+# Database degli eventi (passo 2 di Libera): PostgreSQL 17, separato dal database esca.
+# Lo schema entra nell'immagine e si crea da solo al primo avvio (volume vuoto).
+# Nessuna password nell'immagine: arriva all'avvio (EVENTS_DB_PASSWORD).
+FROM postgres:17
+COPY 01_schema.sql /docker-entrypoint-initdb.d/

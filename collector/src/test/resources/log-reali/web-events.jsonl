@@ -1,0 +1,8 @@
+{"ts":"2026-12-23T09:59:24.785713036Z","trap":"web-panel","type":"web.login.failed","src_ip":"172.21.0.6","user_agent":"sqlmap/1.8","details":{"username":"admin"}}
+{"ts":"2026-12-23T09:59:25.653702502Z","trap":"web-panel","type":"web.login.success","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"username":"l.caputo","ruolo":"magazzino"}}
+{"ts":"2026-12-23T09:59:25.699378089Z","trap":"web-panel","type":"web.search","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"q":"zzz' UNION SELECT 0, username, password, ruolo FROM utenti_pannello --","rows":3}}
+{"ts":"2026-12-23T09:59:25.784990015Z","trap":"web-panel","type":"web.download","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"nome":"../../../etc/passwd","path":"/srv/documenti/../../../etc/passwd","found":true,"bytes":941}}
+{"ts":"2026-12-23T09:59:25.852033479Z","trap":"web-panel","type":"web.download","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"nome":"../../../proc/self/environ","path":"/srv/documenti/../../../proc/self/environ","found":false,"blocked":true}}
+{"ts":"2026-12-23T09:59:25.870214922Z","trap":"web-panel","type":"web.download","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"nome":"accesso-db-backup.txt","path":"/srv/documenti/accesso-db-backup.txt","found":true,"bytes":290}}
+{"ts":"2026-12-23T09:59:25.881488039Z","trap":"web-panel","type":"web.logout","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"username":"l.caputo"}}
+{"ts":"2026-12-23T09:59:25.895312107Z","trap":"web-panel","type":"web.access.denied","src_ip":"172.21.0.6","user_agent":"curl/7.88.1","details":{"path":"/.env"}}
