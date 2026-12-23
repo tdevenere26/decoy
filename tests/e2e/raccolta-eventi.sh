@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Prova end-to-end del passo 8 (RF9, RS3): dagli attacchi sulle quattro esche agli eventi nel
+# database eventi, SENZA nessun invio a mano. Le esche scrivono i loro log, Fluent Bit
+# (log-shipper) li legge dai volumi in sola lettura e li invia al collettore con un token per
+# sorgente, il collettore li traduce e li salva.
+#  1. attacco su pannello web, database esca (HT-01/02/03), Gitea e SSH;
+#  2. ogni azione compare come evento, con l'origine giusta e l'IP dell'attaccante;
+#  3. nessuna riga respinta dal collettore;
+#  4. riavviando Fluent Bit non si creano doppioni;
+#  5. con il collettore spento le righe non si perdono: arrivano quando torna;
+#  6. l'attaccante (rete delle esche) non raggiunge né il collettore né Fluent Bit.
+# Progetto Compose separato ("decoy-e2e-ev", sottorete .8): non tocca il laboratorio.
+# Uso:  bash tests/e2e/raccolta-eventi.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+export COMPOSE_PROJECT_NAME=decoy-e2e-ev
+export SSH_BACKEND_SUBNET=10.89.8.0/29 SSH_TRAP_BACKEND_IP=10.89.8.2
+ADMIN_PW="Admin-Ev-$RANDOM$RANDOM"
+export DECOY_USERS="admin:$ADMIN_PW"
+export DB_SUPERUSER_PASSWORD="e2e-Super-$RANDOM$RANDOM"
+export PANEL_DB_PASSWORD="e2e-Panel-$RANDOM" HT01_DB_PASSWORD="HT01-ev-$RANDOM$RANDOM"
+export GIT_DEPLOY_PASSWORD="Git-Deploy-$RANDOM$RANDOM" HT02_CI_DB_PASSWORD="HT02-ev-$RANDOM$RANDOM"
+export HT03_SSH_DB_PASSWORD="HT03-ev-$RANDOM$RANDOM"
+export EVENTS_DB_PASSWORD="ev-db-$RANDOM$RANDOM"
+tok() { printf 'ev-%s-%s%s%s%s%s' "$1" "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM$RANDOM$RANDOM"; }
+COLLECTOR_TOKEN_WEB=$(tok web) COLLECTOR_TOKEN_SSH=$(tok ssh) COLLECTOR_TOKEN_DB=$(tok db) COLLECTOR_TOKEN_GIT=$(tok git)
+export COLLECTOR_TOKEN_WEB COLLECTOR_TOKEN_SSH COLLECTOR_TOKEN_DB COLLECTOR_TOKEN_GIT
+DC="docker compose"
+SSH_OPTS="-n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+ok()   { echo "  [OK]   $*"; }
+fail() { echo "  [FAIL] $*"; $DC logs --tail=15 log-shipper collector; exit 1; }
+attacker() { $DC run --rm -T attacker bash -c "$1"; }
+events_sql() { $DC exec -T events-db psql -U collector -d decoy_events -tAc "$1"; }
+cleanup() { [[ "${KEEP:-0}" == 1 ]] || $DC --profile tools down -v >/dev/null 2>&1; }
+trap cleanup EXIT
+
+# Attende che compaia almeno un evento che soddisfa la condizione SQL (fino a 60 s)
+wait_event() {
+  local i
+  for i in $(seq 1 60); do
+    [[ "$(events_sql "SELECT count(*) FROM events WHERE $1")" -ge 1 ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+# l'evento atteso c'è, ed è attribuito alla trappola giusta e all'IP dell'attaccante
+expect() { # descrizione condizione
+  if wait_event "$2 AND source_ip = '$ATTACKER_IP'"; then ok "$1"; else fail "manca l'evento: $1"; fi
+}
+
+echo "== Avvio di esche, proxy, collettore, database eventi e Fluent Bit (progetto $COMPOSE_PROJECT_NAME)"
+[[ "${SKIP_BUILD:-0}" == 1 ]] || $DC --profile tools build -q
+$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap collector events-db log-shipper >/dev/null
+for i in $(seq 1 60); do
+  attacker "sshpass -p '$ADMIN_PW' ssh $SSH_OPTS admin@srv-backup-01 true" >/dev/null 2>&1 \
+    && [[ "$(attacker "PGPASSWORD='$PANEL_DB_PASSWORD' psql -h db-prod.internal -U panel_app -d gestionale -tAc 'SELECT 1'" 2>/dev/null || true)" == 1 ]] \
+    && [[ "$(attacker "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://intranet.local/login" 2>/dev/null || true)" == 200 ]] \
+    && [[ "$(attacker "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://git.corp.local:3000/api/healthz" 2>/dev/null || true)" == 200 ]] \
+    && break
+  sleep 2; [[ $i == 60 ]] && fail "le esche non sono pronte"
+done
+wait_event "trap_id = 'ssh-01'" || fail "nessun evento arriva al collettore"
+ok "esche pronte; i primi eventi arrivano al database senza invii a mano"
+
+echo "== 1. Attacco sulle quattro esche"
+ATTACKER_IP=$(attacker "bash -s" <<EOS 2>/dev/null | tail -1
+W=http://intranet.local
+curl -s -o /dev/null -A 'sqlmap/1.8' -d 'username=admin&password=admin123' \$W/login
+curl -s -c /tmp/j -o /dev/null -d 'username=l.caputo&password=Primavera26' \$W/login
+curl -s -b /tmp/j -o /dev/null --get --data-urlencode "q=zzz' UNION SELECT 0, username, password, ruolo FROM utenti_pannello --" \$W/clienti
+curl -s -b /tmp/j -o /dev/null --get --data-urlencode 'nome=../../../etc/passwd' \$W/documenti/scarica
+PGPASSWORD='$HT01_DB_PASSWORD' psql -h db-prod.internal -U backup -d gestionale -tAc 'select 1' >/dev/null
+PGPASSWORD='$HT02_CI_DB_PASSWORD' psql -h db-prod.internal -U ci_deploy -d gestionale -tAc 'select 1' >/dev/null
+PGPASSWORD='$HT03_SSH_DB_PASSWORD' psql -h db-prod.internal -U backup_job -d gestionale -tAc 'select 1' >/dev/null
+PGPASSWORD=sbagliata psql -h db-prod.internal -U backup -d gestionale -tAc 'select 1' >/dev/null 2>&1 || true
+cd /tmp && git clone -q http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000/infra/deploy-pipeline.git r
+sshpass -p sbagliata ssh $SSH_OPTS -o NumberOfPasswordPrompts=1 deploy@srv-backup-01 id >/dev/null 2>&1 || true
+sshpass -p '$ADMIN_PW' ssh $SSH_OPTS admin@srv-backup-01 'cat /opt/backup/backup.conf' >/dev/null
+hostname -i | awk '{print \$1}'
+EOS
+)
+[[ "$ATTACKER_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "attacco non completato (indirizzo: '$ATTACKER_IP')"
+ok "attacco eseguito dall'indirizzo $ATTACKER_IP"
+
+echo "== 2. Gli eventi nel database, con l'origine giusta"
+expect "web-01: login fallito con user-agent sqlmap" "trap_id = 'web-01' AND event_type = 'login_attempt' AND fingerprint->>'user_agent' = 'sqlmap/1.8'"
+expect "web-01: SQL injection nella ricerca" "trap_id = 'web-01' AND event_type = 'sql_injection'"
+expect "web-01: path traversal verso /etc/passwd" "trap_id = 'web-01' AND event_type = 'path_traversal'"
+for ht in HT-01 HT-02 HT-03; do
+  expect "db-01: uso di $ht" "trap_id = 'db-01' AND event_type = 'honeytoken_used' AND honeytoken_id = '$ht'"
+done
+expect "db-01: password sbagliata" "trap_id = 'db-01' AND event_type = 'login_attempt'"
+expect "git-01: clone di infra/deploy-pipeline" "trap_id = 'git-01' AND event_type = 'git_access' AND details->>'repository' = 'infra/deploy-pipeline'"
+expect "ssh-01: login SSH sbagliato" "trap_id = 'ssh-01' AND event_type = 'login_attempt' AND details->>'username' = 'deploy'"
+expect "ssh-01: comando con registrazione" "trap_id = 'ssh-01' AND event_type = 'ssh_session_state' AND details->>'command' = 'cat /opt/backup/backup.conf'"
+wrong=$(events_sql "SELECT count(*) FROM events WHERE trap_type <> split_part(trap_id, '-', 1)")
+[[ "$wrong" == 0 ]] || fail "$wrong eventi con trap_type diverso dalla trappola"
+ok "ogni evento ha il tipo della sua trappola"
+
+echo "== 3. Nessuna riga respinta"
+rej=$($DC logs collector 2>&1 | grep -c 'respinta' || true)
+[[ "$rej" == 0 ]] || { $DC logs collector 2>&1 | grep respinta | head -5; fail "$rej righe respinte dal collettore"; }
+ok "il collettore non ha respinto nessuna riga"
+
+echo "== 4. Riavvio di Fluent Bit: nessun doppione"
+sleep 3
+before=$(events_sql "SELECT count(*) FROM events")
+$DC restart log-shipper >/dev/null
+sleep 10
+after=$(events_sql "SELECT count(*) FROM events")
+dups=$(events_sql "SELECT count(*) FROM (SELECT event_id FROM events GROUP BY event_id HAVING count(*) > 1) d")
+[[ "$after" == "$before" && "$dups" == 0 ]] || fail "dopo il riavvio: eventi $before -> $after, doppioni $dups"
+ok "dopo il riavvio di Fluent Bit gli eventi restano $after, nessun doppione"
+
+echo "== 5. Collettore spento: le righe aspettano e arrivano dopo"
+$DC stop collector >/dev/null
+attacker "curl -s -o /dev/null -A 'Collettore-Spento/1.0' -d 'username=admin&password=x' http://intranet.local/login"
+sleep 5
+$DC start collector >/dev/null
+if wait_event "fingerprint->>'user_agent' = 'Collettore-Spento/1.0'"; then
+  ok "l'evento avvenuto a collettore spento è arrivato quando il collettore è tornato"
+else
+  fail "l'evento avvenuto a collettore spento è andato perso"
+fi
+
+echo "== 6. L'attaccante non raggiunge la raccolta"
+if attacker "curl -s --max-time 5 http://collector:8080/health" >/dev/null 2>&1; then
+  fail "dalla rete delle esche il collettore risponde"
+fi
+if attacker "getent hosts log-shipper || getent hosts collector || getent hosts events-db" >/dev/null 2>&1; then
+  fail "dalla rete delle esche si risolvono i nomi della raccolta"
+fi
+ok "dalla rete delle esche collettore, Fluent Bit e database eventi non si raggiungono né si risolvono"
+
+echo "PASS"
