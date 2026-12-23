@@ -38,3 +38,29 @@ pannello web (ruolo `panel_app`), comandi SQL e disconnessioni, il seguito di un
   (`src/test/resources/log-reali`), collettore contro PostgreSQL vero (serve Docker).
 - `bash tests/collector/db-schema.sh`: database eventi da zero con gli esempi dello schema.
 - `bash tests/collector/compose.sh`: collettore nel docker-compose (token, reti, cambio token).
+
+## Correlazione in allarmi (RF11)
+`correlation/CorrelationService` gira ogni 2 secondi sugli eventi non ancora esaminati, in ordine di
+tempo, dopo 10 secondi di attesa (righe di esche diverse arrivano con qualche secondo di
+differenza). Regole, in quest'ordine:
+1. **stessa sessione** (SSH, database): l'evento entra nell'allarme della sua sessione;
+2. **ponte dell'honeytoken**: l'uso di HT-k entra nell'allarme di chi è passato, nei 10 minuti
+   prima, dall'esca dove HT-k era nascosto (preferendo lo stesso IP). Non dipende dall'IP: chi usa
+   HT-03 DALL'esca SSH arriva al database con l'IP dell'esca, ma finisce nell'allarme di chi era
+   nell'esca;
+3. **stessa origine senza pause**: stesso IP, meno di 10 minuti dall'ultimo evento dell'allarme;
+4. **apertura**: solo SQL injection, path traversal, uso di honeytoken, oppure 5 login falliti (o
+   5 pagine inesistenti) dallo stesso IP in 2 minuti. L'allarme prende anche gli eventi dello stesso
+   IP dei 10 minuti prima (la ricognizione).
+
+Login riusciti e pagine viste da soli non aprono allarmi (RNF6). `chain_run_id` non è usato.
+L'allarme contiene: IP d'origine, evento che l'ha aperto, percorso ordinato (`path_`), esche
+toccate in ordine (`traps`), tecniche MITRE presenti negli eventi, primo e ultimo evento.
+Soglie in `application.properties` (`decoy.correlation.*`).
+
+**Limite dichiarato:** se dall'esca SSH l'attaccante passa a un'altra esca SENZA usare un
+honeytoken, quell'evento ha l'IP dell'esca e finisce in un allarme separato: il collettore non sa
+quali indirizzi appartengono alle esche.
+
+Prove: `CorrelationIntegrationTest` (9 casi su PostgreSQL vero) e `tests/e2e/correlazione.sh`
+(tre visitatori contemporanei: attacco web, pivot SSH con HT-03, navigazione normale).

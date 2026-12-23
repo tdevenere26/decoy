@@ -48,8 +48,13 @@ CREATE TABLE alarms(
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(), --il db lo crea da solo: momento in cui il sistema ha riconosciuto l'attacco, non quello in cui è iniziato
 	attacker_ip varchar(50), --ip di origine dell'attaccante, RF16
 	path_ JSONB, --percorso dell'attaccante in ordine
-	techniques JSONB --Le tecniche MITRE ATT&CK (RF10), cioè i nomi standard con cui si classificano le azioni degli attaccanti
+	techniques JSONB, --Le tecniche MITRE ATT&CK (RF10), cioè i nomi standard con cui si classificano le azioni degli attaccanti
 	--JSONB: perchè contengono liste di lunghezza variabile, più semplice da interrogare, formato valido anche per java ecc
+	-- correlazione (passo 8 di Libera, RF11):
+	opened_by varchar(25), --tipo dell'evento che ha aperto l'allarme (sql_injection, honeytoken_used...)
+	first_event_at TIMESTAMPTZ, --primo evento del percorso
+	last_event_at TIMESTAMPTZ, --ultimo evento: dopo 10 minuti di pausa lo stesso IP apre un allarme nuovo
+	traps JSONB --esche toccate, in ordine di primo passaggio
 );
 
 
@@ -82,7 +87,8 @@ CREATE TABLE events(
 	fingerprint JSONB, --campo fingerprint dello schema evento (user_agent, ssh_banner), RF16
 	details JSONB NOT NULL, --dati specifici di quel tipo di evento
 	prev_hash  varchar(70), --ogni evento salva l'hash di quello precedente
-	hash  varchar(70) --impronta dell'evento ,catena d'integrità, RS6
+	hash  varchar(70), --impronta dell'evento ,catena d'integrità, RS6
+	correlated boolean NOT NULL DEFAULT false --già esaminato dalla correlazione (con o senza allarme)
 );
 
 
@@ -92,6 +98,10 @@ CREATE TABLE events(
 CREATE INDEX idx_events_ts ON events(timestamp_); --velocizza le ricerche per orario
 CREATE INDEX idx_events_session ON events(session_id);
 CREATE INDEX idx_events_trap ON events(trap_id, timestamp_);
+CREATE INDEX idx_events_da_correlare ON events(timestamp_) WHERE NOT correlated;
+CREATE INDEX idx_events_alarm ON events(alarm_id);
+CREATE INDEX idx_events_source ON events(source_ip, timestamp_);
+CREATE INDEX idx_alarms_ip ON alarms(attacker_ip, last_event_at);
 
 -- Dati iniziali: le quattro trappole (provvisorie, poi le gestirà il file YAML, RF1)
 INSERT INTO traps(trap_id, trap_type, status) VALUES
