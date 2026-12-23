@@ -17,8 +17,8 @@
 
 CREATE TABLE traps(
 	trap_id varchar(10) primary key,
-	trap_type varchar(10) not null ,
-	status varchar(10) NOT NULL DEFAULT 'stopped',  --stopped o running
+	trap_type varchar(10) not null CHECK (trap_type IN ('web','ssh','db','git')),
+	status varchar(10) NOT NULL DEFAULT 'stopped' CHECK (status IN ('stopped','running')),  --stopped o running
 	last_seen timestamptz 							--ultimo evento ricevuto
 );
 
@@ -26,7 +26,9 @@ CREATE TABLE traps(
 CREATE TABLE honeytokens(
 	honeytoken_id varchar(10) primary key,
 	type text not null, --credenziale, link, segreto
-	value text not null,
+	-- Il valore NON viene salvato in questo passo (catalogo senza segreti in chiaro): come
+	-- conservarlo, e se in chiaro o come impronta, lo decide il passo 5 (generazione e revoca).
+	value text,
 	revoked boolean not null DEFAULT FALSE,
 	placed_in varchar(50) not null, --dove è stato piazzato
 	created_at TIMESTAMPTZ not null DEFAULT now()
@@ -56,7 +58,7 @@ CREATE TABLE sessions(
 	session_id text primary key, --può essere anche UUID
 	trap_id varchar(10) NOT NULL REFERENCES traps(trap_id), --su quale trappola è avvenuta la sessione
 	source_ip varchar(20) NOT NULL, --ip da cui si è collegato l'attaccante, RF16
-	ssh_banner varchar(30), --La stringa con cui il client SSH dell'attaccante si presenta, RF16
+	ssh_banner varchar(255), --il banner SSH può arrivare a 255 caratteri (RFC 4253) --La stringa con cui il client SSH dell'attaccante si presenta, RF16
 	user_agent text, --L'identificativo del programma usato (browser o strumento di attacco). Riguarda le sessioni web, quindi per SSH resta di solito vuoto, RF16	
 	state_ varchar(20) NOT NULL, --connessione, autenticazione (login), sessione attiva (l'attaccante ha la shell), chiusura o timeout
 	started_at timestamptz not null,
@@ -76,6 +78,8 @@ CREATE TABLE events(
 	honeytoken_id varchar(10) REFERENCES honeytokens(honeytoken_id),
 	chain_run_id   varchar(20), --a quale esecuzione di test appartiene l'evento, nel caso in cui l'attacco sia reale è null
 	alarm_id  UUID REFERENCES alarms(alarm_id), --allarme a cui l'evento è stato collegato dalla correlazione, RF11
+	mitre_technique varchar(15), --campo mitre_technique dello schema evento (es. T1552.001), RF10
+	fingerprint JSONB, --campo fingerprint dello schema evento (user_agent, ssh_banner), RF16
 	details JSONB NOT NULL, --dati specifici di quel tipo di evento
 	prev_hash  varchar(70), --ogni evento salva l'hash di quello precedente
 	hash  varchar(70) --impronta dell'evento ,catena d'integrità, RS6
@@ -95,3 +99,10 @@ INSERT INTO traps(trap_id, trap_type, status) VALUES
 	('ssh-01', 'ssh', 'stopped'),
 	('db-01',  'db',  'stopped'),
 	('git-01', 'git', 'stopped');
+
+-- Catalogo iniziale degli honeytoken già piazzati nelle esche (README, "Honeytoken nelle esche").
+-- I valori arrivano alle esche dal .env all'avvio; qui c'è solo dove sono stati piazzati.
+INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES
+	('HT-01', 'credenziale', 'web-01:/documenti/accesso-db-backup.txt'),
+	('HT-02', 'credenziale', 'git-01:infra/deploy-pipeline'),
+	('HT-03', 'credenziale', 'ssh-01:/opt/backup/backup.conf');
