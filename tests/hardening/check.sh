@@ -135,7 +135,7 @@ while IFS= read -r line; do
 done < .env.example
 GREP_ARGS=(); for v in "${SECRETS[@]}"; do [[ ${#v} -ge 6 ]] && GREP_ARGS+=(-e "$v"); done
 [[ ${#GREP_ARGS[@]} -ge 36 ]] || fail "prova non valida: troppo pochi valori da cercare (${#GREP_ARGS[@]})"
-IMAGES=(decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/git-trap decoy/collector decoy/events-db)
+IMAGES=(decoy/ssh-trap decoy/ssh-proxy decoy/db-trap decoy/web-panel decoy/git-trap decoy/collector decoy/events-db decoy/log-shipper)
 for img in "${IMAGES[@]}"; do
   c=$(docker create "$img")
   # controllo positivo: in ogni immagine Linux c'è la riga di root in /etc/passwd

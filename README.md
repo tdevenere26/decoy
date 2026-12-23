@@ -34,6 +34,7 @@ bash tests/e2e/ssh-recording.sh        # prova end-to-end della registrazione SS
 bash tests/e2e/web-db.sh               # prova end-to-end pannello web e database esca
 bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
 bash tests/e2e/ssh-honeytoken.sh       # prova end-to-end esca SSH e honeytoken HT-03
+bash tests/e2e/raccolta-eventi.sh      # attacco sulle 4 esche -> eventi nel database (Fluent Bit)
 bash tests/collector/db-schema.sh      # database eventi da zero con gli esempi dello schema
 bash tests/collector/compose.sh        # collettore nel docker-compose: token, reti, eventi
 bash tests/isolation/check.sh          # prova di confinamento delle esche
@@ -62,8 +63,10 @@ Un file in `.github/workflows/` per responsabile:
 - `isolation.yml` (Teodora): shellcheck, confinamento, hardening ed e2e di esca SSH, pannello,
   database e Gitea. Gira per ogni commit di `main`; nelle pull request solo se cambiano esche,
   compose o test. Si può lanciare a mano dalla scheda Actions ("Run workflow");
+- `eventi.yml` (area di Libera): schema evento, database eventi e collettore (test Java e prova
+  nel docker-compose); la raccolta end-to-end con Fluent Bit è nel job e2e di `isolation.yml`;
 - `ci.yml` (Arianna, quando ci sarà): build, coverage e analisi statica.
 
 Ogni prova ha un progetto Compose e una sottorete propri, così si possono lanciare insieme:
 laboratorio `10.89.0.0/29`, `ssh-recording` `.1`, catene `.2`, hardening `.3`, `web-db` `.4`,
-`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`.
+`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`, `raccolta-eventi` `.8`.

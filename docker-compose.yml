@@ -201,6 +201,34 @@ services:
     networks: [mgmt-net, events-net]
     depends_on: [events-db]
 
+  # Raccolta dei log (passo 8): Fluent Bit legge i log delle esche dai loro volumi, IN SOLA
+  # LETTURA, e li invia al collettore con un token per sorgente. Sta solo su mgmt-net: nessuna
+  # esca lo raggiunge e lui non raggiunge le esche (legge i file, non si collega a loro).
+  # I volumi dei log li scrivono le esche dall'interno, ma quello SSH lo scrive il proxy: un
+  # attaccante root nell'esca SSH non può scriverci eventi finti.
+  log-shipper:
+    build: log-shipper
+    image: decoy/log-shipper
+    environment:
+      COLLECTOR_TOKEN_WEB: ${COLLECTOR_TOKEN_WEB:-}
+      COLLECTOR_TOKEN_SSH: ${COLLECTOR_TOKEN_SSH:-}
+      COLLECTOR_TOKEN_DB: ${COLLECTOR_TOKEN_DB:-}
+      COLLECTOR_TOKEN_GIT: ${COLLECTOR_TOKEN_GIT:-}
+    <<: *minimi-privilegi               # nessuna capability: legge file con permessi 644
+    read_only: true
+    tmpfs: [/tmp:size=16m]
+    volumes:
+      - web-logs:/logs/web:ro
+      - db-logs:/logs/db:ro
+      - git-logs:/logs/git:ro
+      - ssh-logs:/logs/ssh:ro
+      - shipper-state:/state            # fin dove ha letto e righe non ancora consegnate
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 100
+    networks: [mgmt-net]
+    depends_on: [collector]
+
   # Database degli eventi: separato dal database esca (piano, passo 7). Gira direttamente come
   # utente postgres (user:), così non gli serve nessuna capability.
   events-db:
@@ -283,3 +311,4 @@ volumes:
   git-logs:
   ssh-logs:
   events-data:
+  shipper-state:

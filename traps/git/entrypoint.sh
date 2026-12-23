@@ -87,6 +87,9 @@ kill -TERM "$TMP_PID"; wait "$TMP_PID" 2>/dev/null || true
 # la preparazione non è un attacco: i suoi accessi non devono finire tra gli eventi
 : > /var/log/decoy/git/access.log
 : > /var/log/decoy/git/gitea.log
+# Gitea crea i suoi log con permessi 0640: li si rende leggibili (0644, sempre senza scrittura)
+# per Fluent Bit, che li legge dal volume senza essere l'utente di Gitea (passo 8)
+chmod 0644 /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 echo "esca Git pronta: infra/deploy-pipeline"
 
 exec env -u GIT_DEPLOY_PASSWORD -u HT02_CI_DB_PASSWORD -u GITEA__security__SECRET_KEY \
