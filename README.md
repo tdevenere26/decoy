@@ -35,6 +35,7 @@ bash tests/e2e/web-db.sh               # prova end-to-end pannello web e databas
 bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
 bash tests/e2e/ssh-honeytoken.sh       # prova end-to-end esca SSH e honeytoken HT-03
 bash tests/e2e/raccolta-eventi.sh      # attacco sulle 4 esche -> eventi nel database (Fluent Bit)
+bash tests/e2e/correlazione.sh         # tre visitatori -> allarmi con il percorso, nessuno per la navigazione normale
 bash tests/collector/db-schema.sh      # database eventi da zero con gli esempi dello schema
 bash tests/collector/compose.sh        # collettore nel docker-compose: token, reti, eventi
 bash tests/isolation/check.sh          # prova di confinamento delle esche
@@ -69,4 +70,4 @@ Un file in `.github/workflows/` per responsabile:
 
 Ogni prova ha un progetto Compose e una sottorete propri, così si possono lanciare insieme:
 laboratorio `10.89.0.0/29`, `ssh-recording` `.1`, catene `.2`, hardening `.3`, `web-db` `.4`,
-`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`, `raccolta-eventi` `.8`.
+`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`, `raccolta-eventi` `.8`, `runner-confinato` (Roberta) `.9`, `correlazione` `.10`.

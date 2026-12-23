@@ -1,15 +1,18 @@
 package it.poliba.decoy.collector;
 
+import it.poliba.decoy.collector.correlation.CorrelationProperties;
 import it.poliba.decoy.common.EventSchema;
 import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** Collettore degli eventi delle esche (RF9, RS3). */
 @SpringBootApplication
-@EnableConfigurationProperties(CollectorProperties.class)
+@EnableConfigurationProperties({CollectorProperties.class, CorrelationProperties.class})
+@EnableScheduling
 public class CollectorApplication {
 
     public static void main(String[] args) {
