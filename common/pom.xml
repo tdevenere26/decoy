@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>it.poliba.decoy</groupId>
+    <artifactId>decoy-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>common</artifactId>
+  <name>Decoy - schema evento comune</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <!-- Controllo degli eventi contro schemas/event.schema.json -->
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- Lo schema evento vive in schemas/ (contratto del gruppo) e viene copiato nel jar -->
+      <resource>
+        <directory>${project.basedir}/../schemas</directory>
+        <includes><include>event.schema.json</include></includes>
+      </resource>
+    </resources>
+    <testResources>
+      <!-- I test validano gli stessi esempi che leggono i colleghi in schemas/examples -->
+      <testResource>
+        <directory>${project.basedir}/../schemas/examples</directory>
+        <targetPath>examples</targetPath>
+      </testResource>
+    </testResources>
+  </build>
+</project>

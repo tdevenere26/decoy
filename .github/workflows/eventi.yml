@@ -1,0 +1,54 @@
+# Schema evento e database eventi (area di Libera: passi 1-2; correzioni del passo 8 di Teodora).
+# Un file per area, come e2e.yml (Roberta) e isolation.yml (Teodora): nessun conflitto di modifica.
+name: eventi
+
+on:
+  push:
+    branches: [main]     # su main gira sempre, qualunque file sia cambiato
+  pull_request:          # MAI pull_request_target: darebbe segreti e permessi a codice non revisionato
+    paths:
+      - .github/workflows/eventi.yml
+      - schemas/event.schema.json
+      - schemas/examples/**
+      - common/**
+      - collector/**
+      - tests/collector/**
+      - pom.xml
+      - .mvn/**
+      - mvnw
+  workflow_dispatch:     # pulsante "Run workflow" per lanciarla a mano
+
+permissions:
+  contents: read
+
+# In una pull request un nuovo push annulla l'esecuzione vecchia; su main no.
+concurrency:
+  group: eventi-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  schema-e-database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Stesse action e stessi commit di e2e.yml e isolation.yml.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # il token non resta salvato nella cartella del progetto
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: shellcheck sullo script del database eventi
+        run: shellcheck --severity=warning tests/collector/db-schema.sh
+
+      # Gli esempi di schemas/examples devono essere validi e gli eventi sbagliati respinti
+      - name: Test dello schema evento
+        run: ./mvnw -B -pl common verify
+
+      # Lo schema SQL si crea da zero e gli stessi esempi entrano nel database
+      - name: Database eventi da zero con gli esempi
+        run: bash tests/collector/db-schema.sh
