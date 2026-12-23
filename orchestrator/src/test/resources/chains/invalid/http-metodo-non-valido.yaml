@@ -1,0 +1,14 @@
+# Step http con method non ammesso: lo schema consente solo GET o POST.
+scenario_id: prova
+description: catena di prova
+allowed_targets: [intranet.local:80]
+steps:
+  - id: uno
+    type: http
+    target: intranet.local:80
+    method: PUT
+    path: /login
+    expected_status: 200
+    timeout_seconds: 10
+
+expected: {alerts: []}

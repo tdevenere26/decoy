@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:decoy:schema:chain:1",
   "title": "Catena di attacco Decoy",
-  "description": "Formato delle catene in scenarios/*.yaml. Versione 1. Lo schema controlla la FORMA; i controlli di LOGICA (target autorizzati, variabili definite prima dell'uso) sono in ChainRules.java.",
+  "description": "Formato delle catene in scenarios/*.yaml. Versione 1. Lo schema controlla la FORMA; i controlli di LOGICA (target autorizzati, variabili definite prima dell'uso) sono in ChainRules.java. Uno step è di tipo ssh, http o db: il campo 'type' decide i campi richiesti.",
   "type": "object",
   "additionalProperties": false,
   "required": ["scenario_id", "description", "allowed_targets", "steps", "expected"],
   "properties": {
     "scenario_id": {
-      "description": "Identificativo unico della catena, usato nei report (es. A, benign, esempio-ssh).",
+      "description": "Identificativo unico della catena, usato nei report (es. A, benign, web-db).",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
     },
@@ -34,7 +34,13 @@
       "description": "Gli step, eseguiti in ordine. Ciascuno può estrarre valori per gli step successivi.",
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/ssh_step" }
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/ssh_step" },
+          { "$ref": "#/$defs/http_step" },
+          { "$ref": "#/$defs/db_step" }
+        ]
+      }
     },
     "expected": {
       "description": "Allarmi che Decoy deve generare per questa catena. Lista vuota = catena benigna: nessun allarme.",
@@ -75,16 +81,30 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]{0,31}$"
     },
+    "step_id": {
+      "description": "Nome dello step, unico nella catena. Compare nei log e nei report.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "timeout_seconds": {
+      "description": "Tempo massimo dello step, connessione compresa.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300
+    },
+    "extract": {
+      "description": "nome_variabile: espressione regolare con UN solo gruppo tra parentesi. Il testo del gruppo, cercato nell'output dello step, diventa ${nome_variabile}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/var_name" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "ssh_step": {
+      "description": "Step SSH: esegue un comando con login a password.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "type", "target", "user", "password", "command", "timeout_seconds"],
       "properties": {
-        "id": {
-          "description": "Nome dello step, unico nella catena. Compare nei log e nei report.",
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
-        },
+        "id": { "$ref": "#/$defs/step_id" },
         "type": { "const": "ssh" },
         "target": { "$ref": "#/$defs/target" },
         "user": { "type": "string", "minLength": 1 },
@@ -94,18 +114,71 @@
           "type": "string",
           "minLength": 1
         },
-        "timeout_seconds": {
-          "description": "Tempo massimo dello step, connessione compresa.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 300
+        "timeout_seconds": { "$ref": "#/$defs/timeout_seconds" },
+        "extract": { "$ref": "#/$defs/extract" }
+      }
+    },
+    "http_step": {
+      "description": "Step HTTP: una richiesta al pannello web. La sessione (cookie) è tenuta tra gli step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "target", "method", "path", "expected_status", "timeout_seconds"],
+      "properties": {
+        "id": { "$ref": "#/$defs/step_id" },
+        "type": { "const": "http" },
+        "target": { "$ref": "#/$defs/target" },
+        "method": {
+          "description": "GET o POST.",
+          "enum": ["GET", "POST"]
         },
-        "extract": {
-          "description": "nome_variabile: espressione regolare con UN solo gruppo tra parentesi. Il testo del gruppo, cercato nell'output del comando, diventa ${nome_variabile}.",
+        "path": {
+          "description": "Percorso della richiesta, da / (es. /login). Può contenere ${nome}.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "query": {
+          "description": "Parametri della query string (?nome=valore). Valori con ${nome} ammessi.",
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/var_name" },
-          "additionalProperties": { "type": "string", "minLength": 1 }
-        }
+          "additionalProperties": { "type": "string" }
+        },
+        "form": {
+          "description": "Campi del corpo per il POST (application/x-www-form-urlencoded). Valori con ${nome} ammessi.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "expected_status": {
+          "description": "Stato HTTP atteso: lo step fallisce se la risposta ne ha un altro. Es. il login riuscito è 302, uno fallito 200.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "timeout_seconds": { "$ref": "#/$defs/timeout_seconds" },
+        "extract": { "$ref": "#/$defs/extract" }
+      }
+    },
+    "db_step": {
+      "description": "Step DB: una query su PostgreSQL con login a password.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "target", "user", "password", "database", "query", "timeout_seconds"],
+      "properties": {
+        "id": { "$ref": "#/$defs/step_id" },
+        "type": { "const": "db" },
+        "target": { "$ref": "#/$defs/target" },
+        "user": { "type": "string", "minLength": 1 },
+        "password": { "type": "string", "minLength": 1 },
+        "database": {
+          "description": "Nome del database a cui connettersi.",
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "description": "La query SQL. Può contenere ${nome} delle variabili della catena.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout_seconds": { "$ref": "#/$defs/timeout_seconds" },
+        "extract": { "$ref": "#/$defs/extract" }
       }
     }
   }

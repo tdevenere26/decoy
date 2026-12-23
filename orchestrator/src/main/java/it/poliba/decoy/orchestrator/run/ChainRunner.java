@@ -1,8 +1,7 @@
 package it.poliba.decoy.orchestrator.run;
 
 import it.poliba.decoy.orchestrator.chain.Chain;
-import it.poliba.decoy.orchestrator.chain.Template;
-import java.time.Duration;
+import it.poliba.decoy.orchestrator.chain.Step;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -14,9 +13,10 @@ import org.slf4j.LoggerFactory;
 /**
  * Esegue una catena già controllata: uno step dopo l'altro, senza intervento manuale.
  *
- * <p>Per ogni step: 1) sostituisce le ${variabili}; 2) esegue il comando; 3) estrae i nuovi valori
- * dall'output. Al primo step che fallisce la catena si ferma: gli step dopo dipenderebbero da
- * valori che non esistono.
+ * <p>Per ogni step: 1) l'executor sostituisce le ${variabili} nei propri campi ed esegue; 2) si
+ * estraggono i nuovi valori dall'output. Al primo step che fallisce la catena si ferma: gli step
+ * dopo dipenderebbero da valori che non esistono. Il runner non sa che tipo sia lo step: lo smista
+ * {@link StepExecutors}.
  */
 public final class ChainRunner {
 
@@ -34,17 +34,10 @@ public final class ChainRunner {
         LOG.info("catena {} - run_id {} - {} step", chain.scenarioId(), runId, chain.steps().size());
 
         Map<String, String> values = new HashMap<>(chain.vars());
-        for (Chain.Step step : chain.steps()) {
-            SshCommand cmd = SshCommand.of(step.target(),
-                    Template.render(step.user(), values),
-                    Template.render(step.password(), values),
-                    Template.render(step.command(), values),
-                    Duration.ofSeconds(step.timeoutSeconds()));
-            LOG.info("[{}] {}", step.id(), cmd);
-
+        for (Step step : chain.steps()) {
             String output;
             try {
-                output = executor.execute(cmd);
+                output = executor.execute(step, values);
             } catch (StepFailedException ex) {
                 throw new StepFailedException("step '" + step.id() + "': " + ex.getMessage(), ex);
             }
@@ -54,7 +47,7 @@ public final class ChainRunner {
     }
 
     /** Applica le espressioni di "extract" all'output: ognuna deve trovare qualcosa. */
-    private static Map<String, String> extract(Chain.Step step, String output) throws StepFailedException {
+    private static Map<String, String> extract(Step step, String output) throws StepFailedException {
         Map<String, String> found = new HashMap<>();
         for (Map.Entry<String, String> e : step.extract().entrySet()) {
             Matcher m = Pattern.compile(e.getValue()).matcher(output);
