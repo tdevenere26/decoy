@@ -27,7 +27,7 @@ cd "$(dirname "$0")/../.." || exit 1
 PROJECT=decoy-runner-confinato
 # Sottorete propria del backend SSH (anche se qui non avviamo le esche SSH): non collide con gli
 # altri ambienti se girano insieme.
-export SSH_BACKEND_SUBNET=10.89.3.0/29 SSH_TRAP_BACKEND_IP=10.89.3.2
+export SSH_BACKEND_SUBNET=10.89.9.0/29 SSH_TRAP_BACKEND_IP=10.89.9.2
 FIXTURE=orchestrator/src/test/resources/chains/invalid/target-non-autorizzato.yaml
 dc() { docker compose -p "$PROJECT" --env-file .env.example --profile tools "$@"; }
 

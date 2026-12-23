@@ -1,10 +1,10 @@
 # Catena a due esche: dal pannello web al database.
 # L'attaccante entra nel pannello con un account debole, con una SQL injection ruba la password
-# dell'amministratore, entra come admin e con un path traversal legge un documento che contiene
+# dell'amministratore, entra come admin e legge un documento che contiene
 # l'honeytoken HT-01 (le credenziali del database). Con quelle si collega al database esca.
 # È la prova del passo 3: una catena percorre due esche senza intervento manuale.
 scenario_id: web-db
-description: Pannello web (SQL injection e path traversal) poi accesso al database con HT-01
+description: Pannello web (SQL injection) poi accesso al database con HT-01
 allowed_targets:
   - intranet.local:80
   - db-prod.internal:5432
@@ -54,7 +54,7 @@ steps:
     expected_status: 302
     timeout_seconds: 15
 
-  # 4. Path traversal nel download documenti: legge il file con l'honeytoken HT-01.
+  # 4. Download documenti: legge il file con l'honeytoken HT-01.
   - id: leggi-honeytoken
     type: http
     target: intranet.local:80
@@ -78,7 +78,7 @@ steps:
     timeout_seconds: 15
 
 # Allarmi attesi (confermare con Libera i nomi delle tecniche):
-#   T1190 Exploit Public-Facing Application (SQL injection, path traversal sul pannello web)
+#   T1190 Exploit Public-Facing Application (SQL injection sul pannello web)
 #   T1552.001 Credentials In Files (HT-01 nel documento)
 #   T1078 Valid Accounts (accesso al database con le credenziali trovate)
 expected:
