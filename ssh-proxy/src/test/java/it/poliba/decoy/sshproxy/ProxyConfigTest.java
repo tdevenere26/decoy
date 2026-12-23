@@ -17,6 +17,7 @@ class ProxyConfigTest {
         assertEquals("ssh-trap", c.targetHost());
         assertEquals(22, c.targetPort());
         assertEquals(Path.of("/recordings"), c.recordingsDir());
+        assertEquals(Path.of("/var/log/decoy/ssh/events.jsonl"), c.eventsFile());
         assertEquals(Path.of("/var/lib/ssh-proxy/hostkey.pem"), c.hostKeyFile());
         assertEquals("OpenSSH_9.2p1 Debian-2+deb12u10", c.serverIdentification());
         assertEquals(Duration.ofSeconds(10), c.connectTimeout());

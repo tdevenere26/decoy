@@ -11,6 +11,7 @@ import java.util.Map;
  * @param targetHost nome dell'esca SSH sulla rete Docker (per esempio "ssh-trap")
  * @param targetPort porta SSH dell'esca
  * @param recordingsDir cartella dei file .cast (volume montato solo nel proxy)
+ * @param eventsFile file degli eventi di sessione (JSON lines) letto da Fluent Bit
  * @param hostKeyFile chiave del server del proxy: deve restare uguale tra un riavvio e l'altro,
  *     altrimenti un attaccante che si ricollega vede l'avviso "host key changed"
  * @param serverIdentification versione annunciata ai client, uguale a quella di OpenSSH
@@ -22,6 +23,7 @@ record ProxyConfig(
         String targetHost,
         int targetPort,
         Path recordingsDir,
+        Path eventsFile,
         Path hostKeyFile,
         String serverIdentification,
         Duration connectTimeout) {
@@ -36,6 +38,7 @@ record ProxyConfig(
                 host,
                 port(env, "TARGET_PORT", 22),
                 Path.of(env.getOrDefault("RECORDINGS_DIR", "/recordings")),
+                Path.of(env.getOrDefault("EVENTS_FILE", "/var/log/decoy/ssh/events.jsonl")),
                 Path.of(env.getOrDefault("HOST_KEY_FILE", "/var/lib/ssh-proxy/hostkey.pem")),
                 env.getOrDefault("SERVER_IDENTIFICATION", "OpenSSH_9.2p1 Debian-2+deb12u10"),
                 Duration.ofSeconds(number(env, "CONNECT_TIMEOUT_SECONDS", 10)));

@@ -17,8 +17,8 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 # --- 2) immagine finale: solo il runtime Java, senza compilatore né sorgenti ---
 FROM eclipse-temurin:21-jre
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin sshproxy \
- && mkdir -p /app /recordings /var/lib/ssh-proxy \
- && chown sshproxy:sshproxy /recordings /var/lib/ssh-proxy
+ && mkdir -p /app /recordings /var/lib/ssh-proxy /var/log/decoy/ssh \
+ && chown sshproxy:sshproxy /recordings /var/lib/ssh-proxy /var/log/decoy/ssh
 COPY --from=build /src/ssh-proxy/target/ssh-proxy.jar /app/
 COPY --from=build /src/ssh-proxy/target/lib /app/lib
 USER sshproxy
