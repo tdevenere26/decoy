@@ -1,5 +1,6 @@
 package it.poliba.decoy.sshproxy;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import org.apache.sshd.client.SshClient;
@@ -36,15 +37,16 @@ final class ProxyServer {
 
         // Autenticazione: solo password, verificata sull'esca, esattamente come l'esca
         // (sshd_config: KbdInteractiveAuthentication no, PubkeyAuthentication no).
-        server.setPasswordAuthenticator(new TargetAuthenticator(targetClient, config));
+        SessionEvents events = new SessionEvents(config.eventsFile(), Clock.systemUTC());
+        server.setPasswordAuthenticator(new TargetAuthenticator(targetClient, config, events));
         server.setKeyboardInteractiveAuthenticator(null);
         server.setPublickeyAuthenticator(null);
 
         // Shell e comandi exec vengono inoltrati e registrati.
         server.setShellFactory(channel ->
-                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), null));
+                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), null, events));
         server.setCommandFactory((channel, cmd) ->
-                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), cmd));
+                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), cmd, events));
 
         // SICUREZZA: il proxy sta su due reti. Qualsiasi forwarding (porte, agent, X11) o
         // subsystem (sftp) aprirebbe un passaggio non registrato o verso la rete di gestione.

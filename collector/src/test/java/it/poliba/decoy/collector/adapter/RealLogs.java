@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * Righe di log VERE, copiate dai volumi delle esche dopo un attacco di prova sul laboratorio
- * (23/12/2026): login, SQL injection, path traversal, uso di HT-01/02/03, clone del Gitea esca.
+ * (23/12/2026): login, SQL injection, path traversal, uso di HT-01/02/03, clone del Gitea esca,
+ * login SSH sbagliato, comando e shell attraverso il proxy SSH.
  * I test degli adattatori le leggono così come le scrivono le esche.
  */
 final class RealLogs {

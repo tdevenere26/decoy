@@ -2,7 +2,7 @@
 # Prova del collettore nel docker-compose vero (passo 8): immagini, reti, token.
 #  1. il collettore parte con il suo database eventi e attiva le 4 sorgenti;
 #  2. senza token o con un token sbagliato risponde 401 e non salva nulla;
-#  3. le righe di log vere di pannello, database e Gitea diventano eventi con l'origine giusta;
+#  3. le righe di log vere delle quattro esche diventano eventi con l'origine giusta;
 #  4. dalla rete delle esche il collettore NON si raggiunge; dalla rete di gestione il database
 #     eventi NON si raggiunge (solo il collettore, su events-net);
 #  5. cambiando un token nel .env e riavviando, il vecchio token smette di funzionare.
@@ -78,12 +78,15 @@ r=$(post "$COLLECTOR_TOKEN_DB" $LOGS/db-postgres.json)
 r=$(post "$COLLECTOR_TOKEN_GIT" $LOGS/git-access.log)
 [[ "$r" == '{"accepted":3,"duplicates":0,"ignored":2,"rejected":0} 200' ]] \
   && ok "Gitea: 5 righe vere, 3 eventi" || fail "Gitea: $r"
+r=$(post "$COLLECTOR_TOKEN_SSH" $LOGS/ssh-events.jsonl)
+[[ "$r" == '{"accepted":7,"duplicates":0,"ignored":0,"rejected":0} 200' ]] \
+  && ok "proxy SSH: 7 righe vere (login sbagliato, comando, shell), 7 eventi" || fail "proxy SSH: $r"
 r=$(post "$COLLECTOR_TOKEN_WEB" $LOGS/web-events.jsonl)
 [[ "$r" == '{"accepted":0,"duplicates":8,"ignored":0,"rejected":0} 200' ]] \
   && ok "stesse righe inviate di nuovo: nessun doppione" || fail "secondo invio: $r"
 
 got=$(events_sql "SELECT string_agg(trap_id || '=' || n, ' ' ORDER BY trap_id) FROM (SELECT trap_id, count(*) n FROM events GROUP BY trap_id) x")
-[[ "$got" == "db-01=4 git-01=3 web-01=8" ]] && ok "origine nel database: $got" || fail "origine nel database: $got"
+[[ "$got" == "db-01=4 git-01=3 ssh-01=7 web-01=8" ]] && ok "origine nel database: $got" || fail "origine nel database: $got"
 got=$(events_sql "SELECT string_agg(honeytoken_id, ' ' ORDER BY honeytoken_id) FROM events WHERE event_type = 'honeytoken_used'")
 [[ "$got" == "HT-01 HT-02 HT-03" ]] && ok "usi di honeytoken: $got" || fail "usi di honeytoken: $got"
 

@@ -69,8 +69,9 @@ services:
     volumes:
       - recordings:/recordings            # montato SOLO qui
       - proxy-hostkey:/var/lib/ssh-proxy
+      - ssh-logs:/var/log/decoy/ssh        # eventi JSON lines delle sessioni (per Fluent Bit, passo 8)
     <<: *minimi-privilegi
-    # il proxy non scrive nulla fuori dai due volumi: il resto del filesystem è in sola lettura
+    # il proxy non scrive nulla fuori dai suoi volumi: il resto del filesystem è in sola lettura
     read_only: true
     tmpfs: [/tmp:size=32m]
     cpus: 1
@@ -280,4 +281,5 @@ volumes:
   db-logs:
   web-logs:
   git-logs:
+  ssh-logs:
   events-data:
