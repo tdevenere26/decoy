@@ -12,6 +12,7 @@
 
   <!-- Ogni membro aggiunge qui il proprio modulo (common, collector, api, orchestrator, ...) -->
   <modules>
+    <module>common</module>
     <module>ssh-proxy</module>
     <module>traps/web-panel</module>
     <module>orchestrator</module>

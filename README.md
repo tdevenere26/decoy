@@ -31,6 +31,7 @@ bash tests/e2e/ssh-recording.sh        # prova end-to-end della registrazione SS
 bash tests/e2e/web-db.sh               # prova end-to-end pannello web e database esca
 bash tests/e2e/git-pipeline.sh         # prova end-to-end Gitea esca e honeytoken HT-02
 bash tests/e2e/ssh-honeytoken.sh       # prova end-to-end esca SSH e honeytoken HT-03
+bash tests/collector/db-schema.sh      # database eventi da zero con gli esempi dello schema
 bash tests/isolation/check.sh          # prova di confinamento delle esche
 bash tests/hardening/check.sh          # privilegi, limiti di risorse, ripristino
 bash scripts/reset-esche.sh            # ripristino delle esche dopo una catena d'attacco

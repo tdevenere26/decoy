@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://decoy.local/schemas/event.schema.json",
+  "title": "Decoy Common Event",
+  "description": "Evento comune di tutte le esche, versione 1. Lo produce il collettore dopo aver tradotto la riga di log grezza della sorgente; trap_id e trap_type li decide il collettore dal token con cui la sorgente si è autenticata (RS3), mai dal contenuto della riga.",
+  "type": "object",
+  "required": [
+    "event_id",
+    "timestamp",
+    "trap_id",
+    "trap_type",
+    "event_type",
+    "source_ip"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificativo univoco dell'evento"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data e ora UTC in formato ISO-8601, decise dalla sorgente"
+    },
+    "trap_id": {
+      "type": "string",
+      "pattern": "^[a-z]+-[0-9]{2}$",
+      "maxLength": 10,
+      "description": "Trappola sorgente, uguale a traps.trap_id nel database eventi (es. web-01)"
+    },
+    "trap_type": {
+      "type": "string",
+      "enum": ["web", "ssh", "db", "git"],
+      "description": "Categoria della trappola"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "login_attempt",
+        "login_success",
+        "sql_injection",
+        "path_traversal",
+        "ssh_session_state",
+        "ssh_command",
+        "db_connection",
+        "git_access",
+        "honeytoken_used",
+        "page_view",
+        "logout",
+        "auth_denied",
+        "recon_404"
+      ],
+      "description": "Tipo di azione rilevata sulla trappola"
+    },
+    "session_id": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "description": "ID per collegare piu azioni della stessa sessione"
+    },
+    "chain_run_id": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "maxLength": 20,
+      "description": "Esecuzione della catena di prova a cui appartiene l'evento, quando nota; null per un attacco reale"
+    },
+    "source_ip": {
+      "type": "string",
+      "format": "ipv4",
+      "description": "Indirizzo IP dell'attaccante nella rete interna"
+    },
+    "fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "user_agent": { "type": ["string", "null"], "maxLength": 2000 },
+        "ssh_banner": { "type": ["string", "null"], "maxLength": 255 }
+      }
+    },
+    "honeytoken": {
+      "type": ["object", "null"],
+      "required": ["token_id", "location"],
+      "additionalProperties": false,
+      "properties": {
+        "token_id": { "type": "string", "pattern": "^HT-[0-9]{2}$" },
+        "location": { "type": "string", "minLength": 1, "maxLength": 50 }
+      }
+    },
+    "mitre_technique": {
+      "type": ["string", "null"],
+      "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$",
+      "description": "Codice tecnica MITRE ATT&CK (es. T1190, T1552.001)"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Dettagli specifici dell'azione (comando, query SQL, file scaricato)"
+    }
+  }
+}
