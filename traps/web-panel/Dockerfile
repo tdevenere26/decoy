@@ -4,7 +4,13 @@
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/root/.m2 \
+# la cache di Maven sopravvive tra una build e l'altra (non si riscarica tutto ogni volta).
+# La cache di Maven è condivisa tra le build dei tre moduli Java (proxy, pannello, orchestratore)
+# e Compose li costruisce in parallelo. "sharing=locked": una build alla volta la usa. Senza, una
+# build poteva trovare la cartella di Maven copiata a metà dal wrapper di un'altra (la copia da
+# /tmp alla cache non è istantanea: sono file system diversi) e fallire con "exit code: 127"
+# (bin/mvn non ancora presente): è successo nella CI su main il 22/12/2026.
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     ./mvnw -q -B -pl traps/web-panel -am package -DskipTests
 
 # --- 2) immagine finale: solo JRE, utente non root, documenti finti
