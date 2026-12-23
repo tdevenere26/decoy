@@ -30,10 +30,11 @@ public class IngestService {
     private final Map<String, LogAdapter> adapters = new HashMap<>();
     private final EventSchema schema;
     private final EventStore store;
+    private final TechniqueMap techniques;
     private final int maxLineChars;
 
     public IngestService(List<LogAdapter> adapters, EventSchema schema, EventStore store,
-            CollectorProperties props) {
+            CollectorProperties props, TechniqueMap techniques) {
         for (LogAdapter a : adapters) {
             if (this.adapters.put(a.trapType(), a) != null) {
                 throw new IllegalStateException("due adattatori per il tipo " + a.trapType());
@@ -41,6 +42,7 @@ public class IngestService {
         }
         this.schema = schema;
         this.store = store;
+        this.techniques = techniques;
         this.maxLineChars = props.maxLineChars();
     }
 
@@ -104,6 +106,7 @@ public class IngestService {
         if (!e.has("chain_run_id")) {
             e.putNull("chain_run_id");
         }
+        techniques.apply(e);
         List<String> errors = schema.validate(e);
         if (!errors.isEmpty()) {
             return Outcome.rejected("non rispetta lo schema evento: " + errors);
