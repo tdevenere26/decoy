@@ -59,6 +59,9 @@ class CollectorIntegrationTest {
         r.add("decoy.collector.tokens[git-01]", () -> GIT);
         r.add("decoy.collector.tokens[ssh-01]", () -> SSH);
         r.add("decoy.collector.max-records", () -> 200);
+        // la correlazione ha i suoi test (CorrelationIntegrationTest): qui resta spenta, così non
+        // modifica gli eventi mentre questi test li contano e li cancellano
+        r.add("decoy.correlation.enabled", () -> false);
     }
 
     @Value("${local.server.port}") int port;

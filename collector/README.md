@@ -11,6 +11,11 @@ Collettore Spring Boot degli eventi (passo 3 di Libera, RF9 RS3). Responsabile: 
 - Ogni riga passa dall'adattatore del suo tipo di esca (`adapter/`: uno per tipo, RF2), poi
   dal controllo sullo schema evento comune (modulo `common`), poi va nel database eventi.
 - `event_id` deriva dalla riga: se Fluent Bit ripete un invio, l'evento non si duplica.
+  Limite: due righe **identiche** della stessa esca diventano un evento solo. Succede solo se la
+  riga non ha un orario abbastanza preciso: `access.log` di Gitea ha i secondi, quindi due
+  richieste identiche (stesso IP, utente, percorso, stato, byte e user-agent) nello stesso
+  secondo contano una volta. Pannello web, proxy SSH e PostgreSQL scrivono l'orario con i
+  millisecondi o più, e nelle loro righe ci sono anche identificativi di sessione o processo.
 
 | Esca | Righe lette | Eventi |
 |---|---|---|
