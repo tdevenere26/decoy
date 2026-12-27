@@ -58,6 +58,17 @@ I valori arrivano all'avvio dal `.env` (in seguito dal catalogo honeytoken), mai
 lo verifica `tests/hardening/check.sh` (sezione 1b), che li cerca nel file system e nella
 configurazione di ogni immagine.
 
+## Cosa si registra e cosa no
+- **Esca SSH:** il proxy registra il flusso del terminale, cioè quello che l'attaccante vede e
+  scrive, con i tempi (decisione n. 1). Non lo divide in singoli comandi: con una shell vera
+  completamento, frecce e correzioni renderebbero l'elenco inaffidabile. Fa eccezione il comando
+  passato direttamente a `ssh` (`ssh utente@host comando`), che compare nell'evento.
+- **Password di login:** quelle provate sull'esca SSH e sul pannello non finiscono negli eventi né
+  nel log del database (RS17). Lo provano `ProxyServerTest` e `web-db.sh`.
+- **Limite:** una password digitata DENTRO la shell (per esempio a un `psql` o a un `sudo`) fa parte
+  del flusso e resta nella registrazione. Le registrazioni sono in un volume che le esche non
+  montano.
+
 ## Integrazione continua
 Un file in `.github/workflows/` per responsabile:
 - `e2e.yml` (Roberta): test dell'orchestratore e catene d'attacco;

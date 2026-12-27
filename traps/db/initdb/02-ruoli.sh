@@ -28,6 +28,10 @@ GRANT SELECT ON clienti, ordini, utenti_pannello TO panel_app;
 ALTER ROLE panel_app SET statement_timeout = '5s';
 -- ogni query del pannello finisce nel log: anche quelle iniettate
 ALTER ROLE panel_app SET log_statement = 'all';
+-- ...ma senza i valori dei parametri: nella query di login sono l'utente e la password digitati, e
+-- le password non si registrano (RS17). La SQL injection resta nel log per intero, perché
+-- l'attaccante la scrive nel testo della query. Questo valore lo cambia solo il superuser.
+ALTER ROLE panel_app SET log_parameter_max_length = 0;
 -- al massimo 12 connessioni: il pool del pannello ne usa 10 (più un margine)
 ALTER ROLE panel_app CONNECTION LIMIT 12;
 -- file temporanei (ordinamenti enormi) al massimo 100 MB per query: lo cambia solo il superuser

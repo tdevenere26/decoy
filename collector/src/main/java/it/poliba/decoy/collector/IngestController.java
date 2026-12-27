@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -23,6 +25,9 @@ import tools.jackson.databind.json.JsonMapper;
  * nel corpo, l'array JSON che invia Fluent Bit ({@code [{"log": "riga"}, ...]}).
  *
  * <ul>
+ *   <li>avvio non ancora completato: 503. Il server web risponde qualche secondo prima che i token
+ *       siano nel database: un 401 in quel momento farebbe scartare a Fluent Bit righe buone, mentre
+ *       un 503 gliele fa rimandare;
  *   <li>token mancante o sconosciuto: 401, il corpo non viene nemmeno letto;
  *   <li>corpo oltre il limite o troppe righe: 413 (politica di rifiuto contro il sovraccarico);
  *   <li>corpo che non è un array JSON: 400;
@@ -41,6 +46,7 @@ public class IngestController {
     private final IngestService ingest;
     private final int maxBodyBytes;
     private final int maxRecords;
+    private volatile boolean ready;
 
     public IngestController(TokenRegistry tokens, IngestService ingest, CollectorProperties props) {
         this.tokens = tokens;
@@ -49,10 +55,19 @@ public class IngestController {
         this.maxRecords = props.maxRecords();
     }
 
+    /** Arriva quando tutte le operazioni di avvio sono finite, compresa la scrittura dei token. */
+    @EventListener(ApplicationReadyEvent.class)
+    void started() {
+        ready = true;
+    }
+
     @PostMapping(path = "/ingest", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> ingest(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             HttpServletRequest request) throws IOException {
+        if (!ready) {
+            return starting();
+        }
         Optional<Source> source = authorization != null && authorization.startsWith(BEARER)
                 ? tokens.find(authorization.substring(BEARER.length()))
                 : Optional.empty();
@@ -92,10 +107,14 @@ public class IngestController {
         return ResponseEntity.ok(ingest.ingest(source.get(), lines));
     }
 
-    /** Per i controlli di avvio: non dice nulla oltre a "sono vivo". */
+    /** Per i controlli di avvio: "ok" solo da quando gli eventi vengono accettati. */
     @GetMapping("/health")
-    public String health() {
-        return "ok";
+    public ResponseEntity<?> health() {
+        return ready ? ResponseEntity.ok("ok") : starting();
+    }
+
+    private static ResponseEntity<?> starting() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(error("avvio in corso"));
     }
 
     private ResponseEntity<?> tooLarge() {
