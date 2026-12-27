@@ -133,6 +133,14 @@ echo "$DBLOG" | grep -q 'UNION SELECT' || fail "manca la query iniettata nel log
 echo "$DBLOG" | grep -q 'pg_hba.conf rejects connection' || fail "manca il rifiuto del superuser"
 ok "nel log JSON: login fallito, accesso con HT-01, query iniettata, superuser rifiutato"
 
+echo "== 10b. Le password provate sul pannello non finiscono nel log del database (RS17)"
+for pw in admin123 Primavera26 "$STOLEN"; do
+  if grep -qF -- "$pw" <<< "$DBLOG"; then fail "password del pannello in chiaro nel log del database: $pw"; fi
+done
+grep -q 'WHERE username = \$1 AND password = \$2' <<< "$DBLOG" || fail "la query di login non è più nel log"
+grep -q 'UNION SELECT 0, username, password, ruolo' <<< "$DBLOG" || fail "la SQL injection non è più nel log"
+ok "nel log ci sono la query di login e la SQL injection, ma nessuna password"
+
 echo "== 11. Limiti di risorse sulle esche (con HT-01 il timeout si può azzerare)"
 for s in db-trap web-panel; do
   LIM=$(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$($DC ps -q $s)")
