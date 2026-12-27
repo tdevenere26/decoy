@@ -44,6 +44,7 @@ class WebPanelIntegrationTest {
     static final String PANEL_PW = "panel-test-pw";
     static final String HT01_PW = "ht01-test-pw";
     static final String HT02_PW = "ht02-test-pw";
+    static final String HT03_PW = "ht03-test-pw";
 
     @Container
     static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
@@ -53,6 +54,7 @@ class WebPanelIntegrationTest {
             .withEnv("PANEL_DB_PASSWORD", PANEL_PW)
             .withEnv("HT01_DB_PASSWORD", HT01_PW)
             .withEnv("HT02_CI_DB_PASSWORD", HT02_PW)
+            .withEnv("HT03_SSH_DB_PASSWORD", HT03_PW)
             .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/01-schema.sql"),
                     "/docker-entrypoint-initdb.d/01-schema.sql")
             .withCopyFileToContainer(MountableFile.forHostPath("../db/initdb/02-ruoli.sh", 0755),

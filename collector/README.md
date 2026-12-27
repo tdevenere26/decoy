@@ -28,6 +28,8 @@ Righe ignorate (non sono azioni dell'attaccante): connessioni locali del databas
 pannello web (ruolo `panel_app`), comandi SQL e disconnessioni, il seguito di un clone.
 
 ## Risposte
+- 503 finché l'avvio non è completo (i token non sono ancora nel database): Fluent Bit rimanda le
+  righe, mentre con un 401 le scarterebbe;
 - 401 senza token o con un token sconosciuto (il corpo non viene letto);
 - 413 oltre 1 MB o 1000 righe per richiesta, 400 se il corpo non è un array JSON;
 - 200 con il conteggio: `{"accepted","duplicates","ignored","rejected"}`. Le righe sbagliate

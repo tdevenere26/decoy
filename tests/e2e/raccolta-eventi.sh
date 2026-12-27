@@ -5,8 +5,8 @@
 # sorgente, il collettore li traduce e li salva.
 #  1. attacco su pannello web, database esca (HT-01/02/03), Gitea e SSH;
 #  2. ogni azione compare come evento, con l'origine giusta e l'IP dell'attaccante;
-#  3. nessuna riga respinta dal collettore;
-#  4. riavviando Fluent Bit non si creano doppioni;
+#  3. nessuna riga respinta dal collettore né scartata da Fluent Bit;
+#  4. riavviando Fluent Bit, e facendogli rileggere tutti i log da capo, non si creano doppioni;
 #  5. con il collettore spento le righe non si perdono: arrivano quando torna;
 #  6. l'attaccante (rete delle esche) non raggiunge né il collettore né Fluent Bit.
 # Progetto Compose separato ("decoy-e2e-ev", sottorete .8): non tocca il laboratorio.
@@ -40,6 +40,19 @@ wait_event() {
   local i
   for i in $(seq 1 60); do
     [[ "$(events_sql "SELECT count(*) FROM events WHERE $1")" -ge 1 ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+# Attende che non arrivino più eventi: numero fermo per 10 secondi di fila, più dell'attesa tra
+# due tentativi di Fluent Bit (scheduler.cap in log-shipper/fluent-bit.conf). Serve perché le
+# righe scritte mentre il collettore si avviava aspettano in coda il tentativo successivo.
+wait_quiet() {
+  local i n last=-1 still=0
+  for i in $(seq 1 90); do
+    n=$(events_sql "SELECT count(*) FROM events")
+    if [[ "$n" == "$last" ]]; then still=$((still + 1)); else still=0; last=$n; fi
+    [[ "$still" -ge 10 ]] && return 0
     sleep 1
   done
   return 1
@@ -101,17 +114,42 @@ ok "ogni evento ha il tipo della sua trappola"
 echo "== 3. Nessuna riga respinta"
 rej=$($DC logs collector 2>&1 | grep -c 'respinta' || true)
 [[ "$rej" == 0 ]] || { $DC logs collector 2>&1 | grep respinta | head -5; fail "$rej righe respinte dal collettore"; }
-ok "il collettore non ha respinto nessuna riga"
+# se il collettore risponde 4xx (per esempio 401), Fluent Bit scarta le righe e non le rimanda
+lost=$($DC logs log-shipper 2>&1 | grep -c 'will not be retried' || true)
+[[ "$lost" == 0 ]] || fail "Fluent Bit ha scartato $lost blocchi di righe: eventi persi"
+ok "il collettore non ha respinto nessuna riga e Fluent Bit non ne ha scartata nessuna"
 
 echo "== 4. Riavvio di Fluent Bit: nessun doppione"
-sleep 3
-before=$(events_sql "SELECT count(*) FROM events")
+wait_quiet || fail "gli eventi continuano ad arrivare: impossibile confrontare prima e dopo il riavvio"
+read -r before last_seq < <(events_sql "SELECT count(*) || ' ' || max(seq) FROM events")
+same_events() { # descrizione (gli eventi devono essere ancora $before)
+  local after; after=$(events_sql "SELECT count(*) FROM events")
+  [[ "$after" == "$before" ]] && return 0
+  events_sql "SELECT timestamp_, trap_id, event_type, source_ip FROM events WHERE seq > $last_seq ORDER BY seq"
+  fail "$1: eventi $before -> $after (quelli in più sono elencati sopra)"
+}
 $DC restart log-shipper >/dev/null
 sleep 10
-after=$(events_sql "SELECT count(*) FROM events")
-dups=$(events_sql "SELECT count(*) FROM (SELECT event_id FROM events GROUP BY event_id HAVING count(*) > 1) d")
-[[ "$after" == "$before" && "$dups" == 0 ]] || fail "dopo il riavvio: eventi $before -> $after, doppioni $dups"
-ok "dopo il riavvio di Fluent Bit gli eventi restano $after, nessun doppione"
+same_events "dopo il riavvio"
+ok "dopo il riavvio di Fluent Bit gli eventi restano $before"
+# Il riavvio da solo non fa rileggere niente: Fluent Bit riparte da dove era arrivato. Per provare
+# davvero i doppioni si cancella il segno di lettura (/state/*.db), così rimanda tutte le righe.
+$DC stop log-shipper >/dev/null
+docker run --rm --network none -v "${COMPOSE_PROJECT_NAME}_shipper-state:/state" decoy/attacker \
+  bash -c 'rm -f /state/*.db*'
+$DC start log-shipper >/dev/null
+since=$(docker inspect -f '{{.State.StartedAt}}' "$($DC ps -q log-shipper)")
+resent=0
+for i in $(seq 1 30); do
+  # il collettore risponde quante righe conosceva già: {"accepted":0,"duplicates":4,...}
+  resent=$($DC logs --since "$since" log-shipper 2>&1 \
+    | { grep -o '"duplicates":[0-9]*' || true; } | awk -F: '{s += $2} END {print s + 0}')
+  [[ "$resent" -ge "$before" ]] && break
+  sleep 1
+done
+same_events "dopo la rilettura completa"
+[[ "$resent" -ge "$before" ]] || fail "Fluent Bit non ha rimandato tutte le righe: $resent su $before"
+ok "rimandate da capo $resent righe già note: gli eventi restano $before, nessun doppione"
 
 echo "== 5. Collettore spento: le righe aspettano e arrivano dopo"
 $DC stop collector >/dev/null
