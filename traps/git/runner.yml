@@ -1,0 +1,14 @@
+# Runner della pipeline (RF19). Esegue i passi direttamente nel container dell'esca, senza Docker:
+# parla con Gitea solo su 127.0.0.1 e non serve né un socket né una rete in più.
+log:
+  level: info
+runner:
+  file: /var/lib/gitea/runner/.runner
+  capacity: 1
+  timeout: 2m
+  fetch_interval: 5s
+  labels: ["self-hosted:host"]
+cache:
+  enabled: false
+host:
+  workdir_parent: /tmp/act

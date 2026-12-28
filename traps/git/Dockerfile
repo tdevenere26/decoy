@@ -2,17 +2,22 @@
 # contiene, nella cronologia, il segreto di una pipeline CI (honeytoken HT-02).
 # Immagine "rootless": Gitea gira come utente normale (uid 1000), senza bisogno di capability.
 # Nessuna password nell'immagine: utenti e segreto arrivano all'avvio (entrypoint.sh).
+FROM gitea/act_runner:0.6.1@sha256:b5c35d6bdbb9bb25e531230bfc7cc663cb751406cbec90a2a891b85fea54de86 AS runner
+
 FROM gitea/gitea:1.27.3-rootless
 
 USER root
 RUN mkdir -p /var/log/decoy/git && chown 1000:1000 /var/log/decoy/git
 COPY --chown=1000:1000 seed/ /opt/decoy-seed/
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/decoy-entrypoint.sh
+COPY --from=runner --chmod=0755 /usr/local/bin/act_runner /usr/local/bin/act_runner
+COPY runner.yml /etc/act_runner.yml
 USER 1000:1000
 
 # Configurazione di Gitea (non segreta). Ogni variabile GITEA__sezione__CHIAVE diventa una riga
-# di app.ini all'avvio. Actions è acceso perché la pipeline ha un segreto (HT-02, RF7), ma nessun runner è
-# registrato: nessun workflow viene eseguito. Il resto che non serve all'esca è spento: SSH, iscrizioni,
+# di app.ini all'avvio. Actions è acceso (RF19): un runner nello stesso container esegue il workflow
+# "verifica" a ogni push. Solo l'amministratore può scrivere nel repository, quindi un attaccante non
+# decide che cosa viene eseguito. Il resto che non serve all'esca è spento: SSH, iscrizioni,
 # migrazioni, pacchetti; i webhook non possono chiamare nessun indirizzo; gli utenti normali non
 # possono creare repository né organizzazioni. I log non ruotano: sono evidenze.
 ENV GITEA__security__INSTALL_LOCK=true \

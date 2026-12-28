@@ -4,6 +4,7 @@ Deploy notturno del gestionale interno (`intranet.local`).
 
 - `deploy.sh` copia l'ultima versione sul server e lancia le migrazioni sul database
   `db-prod.internal` con l'utente `ci_deploy`.
-- La pipeline gira ogni notte alle 02:30 (vedi `.gitea/workflows/deploy.yml`).
+- Il deploy (`.gitea/workflows/deploy.yml`) per ora si lancia a mano.
+- `verifica.yml` controlla gli script a ogni modifica.
 
 Per problemi: Marco Rinaldi (marco.rinaldi@corp.local).

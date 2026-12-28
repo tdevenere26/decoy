@@ -7,7 +7,7 @@ Le esegue l'[orchestratore](../orchestrator/README.md). Responsabile: Roberta.
 |---|---|---|
 | `A-web.yaml` | pannello web: SQL injection nel login e nella ricerca, login con la password rubata, path traversal | T1078/web, T1190/web, T1083/web |
 | `B-ssh.yaml` | esca SSH: ricognizione fino a `backup.conf` (HT-03) | T1078/ssh, T1552.001/ssh |
-| `C-pipeline.yaml` | esca SSH → Gitea, vecchio commit (HT-02) → database | T1078/ssh, T1078/git, T1552.001/git, T1078/db |
+| `C-pipeline.yaml` | esca SSH → Gitea, esito della pipeline, vecchio commit (HT-02) → database | T1078/ssh, T1078/git, T1552.001/git, T1078/db |
 | `D-pivot.yaml` | esca SSH (HT-03) → database, collegandosi da dentro l'esca | T1078/ssh, T1552.001/ssh, T1078/db |
 | `E-esfiltrazione.yaml` | come D, con copia del database fatta uscire dal canale SSH | T1078/ssh, T1552.001/ssh, T1078/db |
 | `web-db.yaml` | pannello web: SQL injection, documento con HT-01 → database | T1078/web, T1190/web, T1552.001/web, T1078/db |
@@ -19,7 +19,7 @@ catene D ed E il database vede l'indirizzo dell'esca SSH: l'allarme deve restare
 
 **Varianti (RF29).** La stessa catena con step in un altro ordine, pause e client diversi:
 `bash tests/e2e/chains.sh A-web@1 A-web@2`. Gli step che si possono scambiare sono in
-`interchangeable_steps`; C, D, E e `web-db` non ne hanno, perché ogni step usa un dato del precedente, e
+`interchangeable_steps`; D, E e `web-db` non ne hanno, perché ogni step usa un dato del precedente, e
 variano solo in pause, client e indirizzo. Gli allarmi attesi restano gli stessi.
 
 **Client (RF21).** `client.user_agent` e `client.ssh_banner` decidono come si presenta l'attaccante; il

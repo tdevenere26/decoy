@@ -1,7 +1,7 @@
 name: deploy-notturno
+# schedule tolto finché non si libera spazio sul server dei backup: lo lancio a mano (marco)
 on:
-  schedule:
-    - cron: "30 2 * * *"
+  workflow_dispatch:
 jobs:
   deploy:
     runs-on: self-hosted

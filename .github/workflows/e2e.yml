@@ -55,7 +55,7 @@ jobs:
       # indirizzo diversi) rilevate dalle stesse regole; anche quella benigna, con zero allarmi.
       - name: Ripetizioni e varianti
         timeout-minutes: 15
-        run: bash tests/e2e/chains.sh D-pivot D-pivot D-pivot A-web@1 A-web@2 B-ssh@1 B-ssh@2 benigna@1
+        run: bash tests/e2e/chains.sh D-pivot D-pivot D-pivot A-web@1 A-web@2 B-ssh@1 B-ssh@2 C-pipeline@1 benigna@1
         env:
           OUT: target/e2e/varianti
           SKIP_BUILD: 1

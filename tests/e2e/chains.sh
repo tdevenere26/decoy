@@ -84,6 +84,8 @@ wait_traps() {
   wait_until web-panel 120 log_has web-panel "Started WebPanelApplication"
   wait_until git-trap 120 log_has git-trap "esca Git pronta"
   wait_until git-trap 60 dc exec -T git-trap curl -fs http://127.0.0.1:3000/api/healthz
+  # la pipeline parte da sola a ogni ricreazione dell'esca (RF19): il log archiviato dice che è finita
+  wait_until git-trap 60 dc exec -T git-trap sh -c 'ls /var/lib/gitea/actions_log/infra/deploy-pipeline/*/*.log.zst'
 }
 
 # --- database eventi -----------------------------------------------------------------------------
