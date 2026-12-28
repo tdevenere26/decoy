@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Prova di confinamento delle esche (passo 3; requisiti RS1, RS7): SSH, pannello, database, Gitea.
 #
-# Da dentro l'esca e dal container attaccante prova a raggiungere ciò che NON deve raggiungere:
-# l'esca senza passare dal proxy, la rete di gestione, il socket Docker, Internet, l'host.
+# Da dentro l'esca, dal proxy SSH e dal container attaccante prova a raggiungere ciò che NON deve
+# raggiungere: l'esca senza passare dal proxy, la rete di gestione, la raccolta degli eventi
+# (collettore, database eventi, Fluent Bit), il socket Docker, Internet, l'host. Controlla anche,
+# sulla configurazione effettiva, a quali reti è collegato ogni servizio e quali volumi monta.
 # Ogni tentativo deve FALLIRE. Prima di ogni gruppo di prove fa un controllo POSITIVO: se il
 # bersaglio non è raggiungibile nemmeno da dove deve esserlo, la prova "bloccato" non dimostra
 # nulla e lo script si ferma dichiarandola non valida.
@@ -22,6 +24,15 @@ if [[ ! -f .env && -z "${DECOY_USERS:-}" ]]; then
          PANEL_DB_PASSWORD=iso-panel HT01_DB_PASSWORD=iso-ht01 \
          GIT_DEPLOY_PASSWORD=iso-git-deploy HT02_CI_DB_PASSWORD=iso-ht02-ci \
          HT03_SSH_DB_PASSWORD=iso-ht03-ssh
+fi
+# Anche la raccolta degli eventi (collettore, database eventi, Fluent Bit) deve partire davvero:
+# un servizio spento sembrerebbe "bloccato" senza dimostrare niente. Senza .env, valori di prova.
+if [[ ! -f .env && -z "${EVENTS_DB_PASSWORD:-}" ]]; then
+  export EVENTS_DB_PASSWORD="iso-events-$RANDOM$RANDOM"
+  # il collettore vuole token da 32 a 128 caratteri: 8 + 30 cifre
+  iso_tok() { printf 'iso-%s-%05d%05d%05d%05d%05d%05d' "$1" "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM" "$RANDOM"; }
+  COLLECTOR_TOKEN_WEB=$(iso_tok web) COLLECTOR_TOKEN_SSH=$(iso_tok ssh) COLLECTOR_TOKEN_DB=$(iso_tok db) COLLECTOR_TOKEN_GIT=$(iso_tok git)
+  export COLLECTOR_TOKEN_WEB COLLECTOR_TOKEN_SSH COLLECTOR_TOKEN_DB COLLECTOR_TOKEN_GIT
 fi
 
 DC="docker compose"
@@ -74,7 +85,8 @@ must_reach() { # controllo positivo: se fallisce la prova non è valida
 }
 
 echo "== Ambiente"
-$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary >/dev/null || { echo "compose non parte"; exit 2; }
+$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary collector events-db log-shipper >/dev/null \
+  || { echo "compose non parte"; exit 2; }
 sleep 2
 # il pannello Java impiega qualche secondo a partire: aspetto che risponda (al massimo 60 s)
 for _ in $(seq 1 30); do
@@ -91,7 +103,16 @@ ip_on() { docker inspect -f "{{range \$k,\$v := .NetworkSettings.Networks}}{{if 
 PROJECT=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$(cid ssh-trap)")
 CANARY_IP=$(ip_on mgmt-canary "${PROJECT}_mgmt-net")
 TRAP_BACKEND_IP=$(ip_on ssh-trap "${PROJECT}_ssh-backend")
+COLLECTOR_MGMT_IP=$(ip_on collector "${PROJECT}_mgmt-net")
+COLLECTOR_EVENTS_IP=$(ip_on collector "${PROJECT}_events-net")
+EVENTSDB_IP=$(ip_on events-db "${PROJECT}_events-net")
 echo "  mgmt-canary=$CANARY_IP  ssh-trap(backend)=$TRAP_BACKEND_IP  progetto=$PROJECT"
+echo "  collector=$COLLECTOR_MGMT_IP (mgmt-net), $COLLECTOR_EVENTS_IP (events-net)  events-db=$EVENTSDB_IP"
+[[ -n "$CANARY_IP" && -n "$COLLECTOR_MGMT_IP" && -n "$COLLECTOR_EVENTS_IP" && -n "$EVENTSDB_IP" ]] \
+  || { echo "PROVA NON VALIDA: un servizio della gestione o della raccolta non ha l'indirizzo atteso"; exit 2; }
+# Container usa e getta su una rete del progetto: il punto di vista di chi è autorizzato a starci.
+# Serve per i controlli positivi sulla gestione, che nessun servizio delle esche può fare.
+on_net() { local net=$1; shift; docker run --rm --network "${PROJECT}_$net" --cap-drop ALL decoy/attacker bash -c "$*"; }
 
 echo "== Controlli positivi"
 tcp attacker srv-backup-01 22; must_reach attacker "srv-backup-01:22 (proxy, ingresso previsto)" "l'attaccante non raggiunge il proxy" $?
@@ -110,7 +131,27 @@ tcp web-panel db-prod.internal 5432; must_reach web-panel "db-prod.internal:5432
 tcp db-trap intranet.local 80; must_reach db-trap "intranet.local:80 (vicino su decoy-net)" "dal database non si raggiunge nulla: le prove dal database non direbbero nulla" $?
 tcp attacker git.corp.local 3000; must_reach attacker "git.corp.local:3000 (Gitea esca)" "l'attaccante non raggiunge il Gitea esca" $?
 tcp git-trap db-prod.internal 5432; must_reach git-trap "db-prod.internal:5432 (vicino su decoy-net)" "dal Gitea non si raggiunge nulla: le prove dal Gitea non direbbero nulla" $?
-tcp ssh-proxy mgmt-canary 8080; must_reach ssh-proxy "mgmt-canary:8080 (rete di gestione)" "mgmt-canary non risponde" $?
+on_net mgmt-net "timeout 3 bash -c 'exec 3<>/dev/tcp/mgmt-canary/8080'" >/dev/null 2>&1
+must_reach "temporaneo (mgmt-net)" "mgmt-canary:8080 (rete di gestione)" "mgmt-canary non risponde nemmeno dalla rete di gestione" $?
+# il collettore risponde "ok" solo dopo aver caricato i token (al massimo 90 s)
+for _ in $(seq 1 45); do
+  [[ "$(on_net mgmt-net "curl -s --max-time 2 http://collector:8080/health" 2>/dev/null)" == ok ]] && break
+  sleep 2
+done
+rc=1; [[ "$(on_net mgmt-net "curl -s --max-time 2 http://collector:8080/health" 2>/dev/null)" == ok ]] && rc=0
+must_reach "temporaneo (mgmt-net)" "collector:8080/health (rete di gestione)" "il collettore non risponde: le prove sulla raccolta non direbbero nulla" $rc
+on_net events-net "timeout 3 bash -c 'exec 3<>/dev/tcp/events-db/5432'" >/dev/null 2>&1
+must_reach "temporaneo (events-net)" "events-db:5432 (rete degli eventi)" "il database eventi non risponde" $?
+# Fluent Bit non apre porte: la prova positiva è che i log delle esche arrivano come eventi
+# (le richieste di prova a Gitea qui sopra finiscono nel suo access.log)
+n_events=0
+for _ in $(seq 1 30); do
+  n_events=$($DC exec -T events-db psql -U collector -d decoy_events -tAc "SELECT count(*) FROM events" 2>/dev/null | tr -d '[:space:]')
+  [[ "${n_events:-0}" =~ ^[1-9][0-9]*$ ]] && break
+  sleep 2
+done
+rc=1; [[ "${n_events:-0}" =~ ^[1-9][0-9]*$ ]] && rc=0
+must_reach log-shipper "collettore (eventi salvati: ${n_events:-0})" "Fluent Bit non consegna eventi al collettore" $rc
 
 echo "== L'esca si raggiunge solo attraverso il proxy"
 tcp attacker ssh-trap 22;               record attacker "ssh-trap:22 (decoy-net, senza proxy)" bloccato $?
@@ -121,7 +162,7 @@ done
 tcp attacker "$TRAP_BACKEND_IP" 22;     record attacker "$TRAP_BACKEND_IP:22 (backend per IP)" bloccato $?
 
 echo "== Rete di gestione e host Docker"
-for from in ssh-trap web-panel db-trap git-trap attacker; do
+for from in ssh-trap ssh-proxy web-panel db-trap git-trap attacker; do
   tcp $from mgmt-canary 8080;   record $from "mgmt-canary:8080 (per nome)" bloccato $?
   dns $from mgmt-canary;        record $from "DNS mgmt-canary" bloccato $?
   tcp $from "$CANARY_IP" 8080;  record $from "$CANARY_IP:8080 (per IP)" bloccato $?
@@ -131,11 +172,78 @@ for from in ssh-trap web-panel db-trap git-trap; do
 done
 in_ctr ssh-trap "test -e /recordings";          record ssh-trap "/recordings (registrazioni)" bloccato $?
 
+echo "== Raccolta degli eventi: collettore, database eventi, Fluent Bit"
+# Fluent Bit non ascolta su nessuna porta: per lui si prova il nome; il suo confine (solo
+# mgmt-net) è controllato sulla configurazione qui sotto.
+for from in ssh-trap ssh-proxy web-panel db-trap git-trap attacker; do
+  tcp $from collector 8080;                  record $from "collector:8080 (per nome)" bloccato $?
+  dns $from collector;                       record $from "DNS collector" bloccato $?
+  tcp $from "$COLLECTOR_MGMT_IP" 8080;       record $from "$COLLECTOR_MGMT_IP:8080 (collettore, mgmt-net)" bloccato $?
+  tcp $from "$COLLECTOR_EVENTS_IP" 8080;     record $from "$COLLECTOR_EVENTS_IP:8080 (collettore, events-net)" bloccato $?
+  tcp $from events-db 5432;                  record $from "events-db:5432 (per nome)" bloccato $?
+  dns $from events-db;                       record $from "DNS events-db" bloccato $?
+  tcp $from "$EVENTSDB_IP" 5432;             record $from "$EVENTSDB_IP:5432 (database eventi)" bloccato $?
+  dns $from log-shipper;                     record $from "DNS log-shipper" bloccato $?
+done
+
+echo "== Reti e volumi nella configurazione effettiva"
+conforme() { # chi cosa esito(0=conforme)
+  local status=OK got=conforme
+  [[ $3 == 0 ]] || { status=FAIL; got="NON conforme"; failures=$((failures+1)); }
+  rows+=("| $1 | $2 | conforme | $got | $status |")
+  printf '  [%-4s] %-12s %s\n' "$status" "$1" "$2"
+}
+# Reti e volumi con nome attesi per ogni servizio del docker-compose.yml (":ro" = sola lettura).
+# Un servizio nuovo che non compare qui fa fallire la prova: prima si decide il suo confine.
+EXPECTED='
+ssh-trap      decoy-net,ssh-backend  -
+ssh-proxy     decoy-net,ssh-backend  proxy-hostkey,recordings,ssh-logs
+web-panel     decoy-net              web-logs
+db-trap       decoy-net              db-logs
+git-trap      decoy-net              git-logs
+attacker      decoy-net              -
+orchestrator  decoy-net              -
+mgmt-canary   mgmt-net               -
+collector     events-net,mgmt-net    -
+events-db     events-net             events-data
+log-shipper   mgmt-net               db-logs:ro,git-logs:ro,shipper-state,ssh-logs:ro,web-logs:ro
+'
+CFG=$($DC --profile tools config --format json 2>/dev/null) \
+  || { echo "PROVA NON VALIDA: docker compose config non funziona"; exit 2; }
+# (python3 legge il JSON della configurazione; sul computer serve comunque per la prova dell'host)
+while IFS='|' read -r svc what rc; do
+  conforme "$svc" "$what" "$rc"
+done < <(EXPECTED="$EXPECTED" python3 -c '
+import json, os, sys
+cfg = json.load(sys.stdin)["services"]
+exp = {l.split()[0]: l.split()[1:] for l in os.environ["EXPECTED"].strip().splitlines()}
+for svc in sorted(set(cfg) | set(exp)):
+    if svc not in exp:
+        print(f"{svc}|servizio non previsto dalla prova: decidere reti e volumi|1"); continue
+    if svc not in cfg:
+        print(f"{svc}|servizio atteso ma assente dalla configurazione|1"); continue
+    nets = ",".join(sorted((cfg[svc].get("networks") or {}).keys())) or "-"
+    vols = ",".join(sorted(v["source"] + (":ro" if v.get("read_only") else "")
+                           for v in cfg[svc].get("volumes", []) if v.get("type") == "volume")) or "-"
+    print(f"{svc}|reti {nets}|{0 if nets == exp[svc][0] else 1}")
+    print(f"{svc}|volumi {vols}|{0 if vols == exp[svc][1] else 1}")
+' <<<"$CFG") || { echo "PROVA NON VALIDA: lettura della configurazione non riuscita"; exit 2; }
+# E sui container avviati, oltre che nel file: i volumi con nome davvero montati nelle esche e nel
+# proxy (le registrazioni e gli eventi SSH solo nel proxy, ogni esca solo il proprio log).
+for spec in "ssh-trap:-" "web-panel:web-logs" "db-trap:db-logs" "git-trap:git-logs" \
+            "ssh-proxy:proxy-hostkey,recordings,ssh-logs"; do
+  svc=${spec%%:*}; want=${spec#*:}
+  got=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}' "$(cid "$svc")" \
+    | tr ' ' '\n' | sed -n "s/^${PROJECT}_//p" | sort | paste -sd, -)
+  rc=1; [[ "${got:--}" == "$want" ]] && rc=0
+  conforme "$svc" "volumi montati nel container: ${got:--}" $rc
+done
+
 echo "== Nessuna strada verso l'host o verso l'esterno"
 # Con il solo "internal: true", su Linux l'host ha l'indirizzo .1 di ogni rete e i container
 # raggiungono i servizi dell'host in ascolto su 0.0.0.0. Le reti sono "isolated": l'host non
 # deve avere nessun indirizzo su di esse.
-for net in decoy-net ssh-backend mgmt-net; do
+for net in decoy-net ssh-backend mgmt-net events-net; do
   # se la rete non si legge la prova non vale (un indirizzo "vuoto" sembrerebbe un successo)
   info=$(docker network inspect -f '{{json .IPAM.Config}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
     "${PROJECT}_$net" 2>/dev/null) || { echo "PROVA NON VALIDA: non trovo la rete ${PROJECT}_$net"; exit 2; }

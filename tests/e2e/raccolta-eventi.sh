@@ -7,7 +7,8 @@
 #  2. ogni azione compare come evento, con l'origine giusta e l'IP dell'attaccante;
 #  3. nessuna riga respinta dal collettore né scartata da Fluent Bit;
 #  4. riavviando Fluent Bit, e facendogli rileggere tutti i log da capo, non si creano doppioni;
-#  5. con il collettore spento le righe non si perdono: arrivano quando torna;
+#  5. con il collettore spento le righe non si perdono: arrivano quando torna; anche se nel
+#     frattempo Gitea viene ricreato, il suo log non si svuota e la riga arriva una volta sola;
 #  6. l'attaccante (rete delle esche) non raggiunge né il collettore né Fluent Bit.
 # Progetto Compose separato ("decoy-e2e-ev", sottorete .8): non tocca il laboratorio.
 # Uso:  bash tests/e2e/raccolta-eventi.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
@@ -161,6 +162,29 @@ if wait_event "fingerprint->>'user_agent' = 'Collettore-Spento/1.0'"; then
 else
   fail "l'evento avvenuto a collettore spento è andato perso"
 fi
+
+echo "== 5b. Collettore spento e Gitea ricreato: il log resta, la riga arriva una volta sola"
+wait_quiet || fail "gli eventi continuano ad arrivare: impossibile contare prima della prova"
+local_before=$(events_sql "SELECT count(*) FROM events WHERE trap_id = 'git-01' AND source_ip = '127.0.0.1'")
+$DC stop collector >/dev/null
+attacker "curl -s -o /dev/null -A 'Gitea-Ricreato/1.0' http://git.corp.local:3000/explore/repos"
+# ricreato, non solo riavviato: dati di Gitea nuovi (preparazione da capo), volume dei log lo stesso
+$DC up -d --force-recreate --no-deps git-trap >/dev/null
+for i in $(seq 1 60); do
+  [[ "$(attacker "curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://git.corp.local:3000/api/healthz" 2>/dev/null || true)" == 200 ]] && break
+  sleep 2; [[ $i == 60 ]] && fail "Gitea non riparte dopo la ricreazione"
+done
+$DC exec -T git-trap grep -q 'Gitea-Ricreato/1.0' /var/log/decoy/git/access.log \
+  || fail "dopo la ricreazione di Gitea la riga scritta prima non è più nel log"
+$DC start collector >/dev/null
+wait_event "fingerprint->>'user_agent' = 'Gitea-Ricreato/1.0'" \
+  || fail "la riga di Gitea scritta a collettore spento non è arrivata"
+wait_quiet || fail "gli eventi continuano ad arrivare dopo la ricreazione di Gitea"
+n=$(events_sql "SELECT count(*) FROM events WHERE fingerprint->>'user_agent' = 'Gitea-Ricreato/1.0'")
+[[ "$n" == 1 ]] || fail "la riga di Gitea è diventata $n eventi"
+local_after=$(events_sql "SELECT count(*) FROM events WHERE trap_id = 'git-01' AND source_ip = '127.0.0.1'")
+[[ "$local_after" == "$local_before" ]] || fail "la preparazione di Gitea ha prodotto eventi ($local_before -> $local_after)"
+ok "riga scritta a collettore spento ancora nel log dopo la ricreazione, arrivata una volta; nessun evento dalla preparazione"
 
 echo "== 6. L'attaccante non raggiunge la raccolta"
 if attacker "curl -s --max-time 5 http://collector:8080/health" >/dev/null 2>&1; then

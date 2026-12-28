@@ -5,6 +5,9 @@
 #   -> accesso al database esca come ci_deploy
 # e gli eventi che ne restano: nei log di Gitea (login sbagliato, clone, push rifiutato, con
 # indirizzo, utente e programma usato) e nel log del database (uso di HT-02).
+# Infine: dopo riavvio e ricreazione del container i log di Gitea conservano le righe di prima
+# (sono evidenze), senza le richieste della preparazione, e restano leggibili ma non scrivibili
+# dagli altri utenti (0644).
 # Gira in un progetto Compose separato ("decoy-e2e-git"): non tocca il laboratorio.
 # Uso:  bash tests/e2e/git-pipeline.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
 set -euo pipefail
@@ -141,6 +144,7 @@ done
 ok "né il processo 1 né Gitea hanno password nel loro ambiente"
 
 echo "== 9. Riavvio, preparazione interrotta, password cambiata"
+ACCESS_BEFORE=$(gitlog access.log | wc -l)
 # preparazione interrotta: senza il marcatore il riavvio deve rifare i passi mancanti, non fallire
 $DC exec -T git-trap rm -f /var/lib/gitea/.decoy-preparato
 export GIT_DEPLOY_PASSWORD="Git-Nuova-$RANDOM$RANDOM"
@@ -150,5 +154,17 @@ wait_gitea
 attacker "GIT_TERMINAL_PROMPT=0 git clone -q http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000/infra/deploy-pipeline.git /tmp/r && git -C /tmp/r log -p | grep -q '$HT02_CI_DB_PASSWORD'" \
   || fail "dopo il riavvio la nuova password di deploy non funziona o il repository è cambiato"
 ok "dopo riavvio e preparazione interrotta Gitea riparte; vale la nuova password di deploy"
+
+echo "== 10. Dopo riavvio e ricreazione i log di Gitea non sono stati svuotati"
+ACCESS=$(gitlog access.log)
+grep -qE "($ATK_IP_RE).* - - .*GET /infra/deploy-pipeline " <<<"$ACCESS" \
+  || fail "dopo il riavvio manca l'accesso anonimo registrato prima: il log è stato svuotato"
+grep -q 'pre-receive/infra/deploy-pipeline HTTP/1.1" 403' <<<"$ACCESS" \
+  || fail "dopo il riavvio manca il push rifiutato registrato prima: il log è stato svuotato"
+[[ "$(wc -l <<<"$ACCESS")" -ge "$ACCESS_BEFORE" ]] || fail "access.log ha meno righe di prima del riavvio"
+! grep -q '^127\.0\.0\.1 - marco.r' <<<"$ACCESS" || fail "dopo il riavvio nel log ci sono gli accessi della preparazione"
+perms=$($DC exec -T git-trap stat -c '%a %U' /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log | sort -u)
+[[ "$perms" == "644 git" ]] || fail "permessi dei log di Gitea inattesi: $perms (attesi 644, proprietario git)"
+ok "le righe di prima ci sono ancora ($ACCESS_BEFORE -> $(wc -l <<<"$ACCESS") righe), nessun accesso della preparazione, permessi 0644"
 
 echo PASS

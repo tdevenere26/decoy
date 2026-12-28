@@ -31,7 +31,19 @@ G="/usr/local/bin/gitea -c $GITEA_APP_INI"
 MARKER=/var/lib/gitea/.decoy-preparato
 
 # --- Gitea temporaneo, solo locale ---
-GITEA__server__HTTP_ADDR=127.0.0.1 $G web >/dev/null 2>&1 &
+# La preparazione usa una COPIA di app.ini (stessi dati, stesso database) che cambia solo due
+# cose: Gitea ascolta su 127.0.0.1 e scrive i suoi log in una cartella temporanea, buttata alla
+# fine. Le variabili GITEA__ passate al solo comando "gitea web" non bastano: Gitea le ignora e
+# ascolterebbe su tutte le interfacce, scrivendo nei log dell'esca. Così dalla rete non si vede
+# niente finché la preparazione non è finita, e i log dell'esca (/var/log/decoy/git, su un volume
+# che sopravvive a riavvii e ricreazioni del container) non contengono gli accessi della
+# preparazione e non vanno mai svuotati: sono evidenze.
+BOOT=$(mktemp -d)
+GITEA__server__HTTP_ADDR=127.0.0.1 GITEA__log__ROOT_PATH="$BOOT/log" \
+  /usr/local/bin/gitea config edit-ini --config "$GITEA_APP_INI" --apply-env --out "$BOOT/app.ini"
+G_REAL=$G
+G="/usr/local/bin/gitea -c $BOOT/app.ini"
+$G web >/dev/null 2>&1 &
 TMP_PID=$!
 i=0
 until curl -fs -o /dev/null http://127.0.0.1:3000/api/healthz; do
@@ -84,11 +96,15 @@ fi
 unset ADMIN_PW
 
 kill -TERM "$TMP_PID"; wait "$TMP_PID" 2>/dev/null || true
-# la preparazione non è un attacco: i suoi accessi non devono finire tra gli eventi
-: > /var/log/decoy/git/access.log
-: > /var/log/decoy/git/gitea.log
-# Gitea crea i suoi log con permessi 0640: li si rende leggibili (0644, sempre senza scrittura)
-# per Fluent Bit, che li legge dal volume senza essere l'utente di Gitea (passo 8)
+G=$G_REAL
+# gli hook dei repository puntano al file di configurazione con cui sono stati creati: si
+# rigenerano con quello vero, prima di cancellare la copia
+$G admin regenerate hooks >/dev/null
+rm -rf "$BOOT"
+# I log dell'esca: creati se mancano, mai svuotati (touch non tocca il contenuto). Gitea li
+# creerebbe con permessi 0640: li si rende leggibili (0644, sempre senza scrittura) per Fluent Bit,
+# che li legge dal volume senza essere l'utente di Gitea (passo 8)
+touch /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 chmod 0644 /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 echo "esca Git pronta: infra/deploy-pipeline"
 
