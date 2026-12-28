@@ -123,6 +123,16 @@ class ApiIntegrationTest {
         assertEquals(404, get("/api/recordings/00000000-0000-0000-0000-000000000000.cast").statusCode());
     }
 
+    @Test void riepilogoPerTrappola() throws Exception {
+        insertEvent();
+        String body = get("/api/stats").body();
+        // web-01 ha almeno l'evento appena inserito; le altre trappole compaiono anche senza eventi
+        assertTrue(body.matches("(?s).*\\{\"trapId\":\"web-01\",\"trapType\":\"web\",\"interactions\":[1-9][0-9]*,.*"), body);
+        assertTrue(body.contains("\"trapId\":\"git-01\""), body);
+        assertEquals(401, http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/stats")).build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
     @Test void eventoArrivaInPush() throws Exception {
         var response = http.send(request("/api/stream").build(), HttpResponse.BodyHandlers.ofLines());
         var first = CompletableFuture.supplyAsync(
