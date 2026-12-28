@@ -23,8 +23,12 @@
 | ssh-trap (anche root) | volume `recordings`, processo del proxy | No | registrazioni fuori dall'esca | `check.sh`, e2e punto 6 |
 | tutte le esche / attaccante | Internet (IP e DNS) | No | RS1 | `check.sh` (sul Mac) |
 | tutte le esche / attaccante | host (`host.docker.internal`; su Linux ogni indirizzo della macchina, porte 18080/22/2375/2376) | No | RS7 | `check.sh` (Mac e CI) |
-| dashboard e API (Arianna) | definite nel file Compose aggiuntivo della dashboard, non ancora integrato | da concordare | reti e volumi vanno decisi insieme prima di aggiungerle alla prova | non ancora provato |
-| host | indirizzo sulle reti `decoy-net`, `ssh-backend`, `mgmt-net`, `events-net` | No | reti `isolated`: senza, su Linux i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 | `check.sh` |
+| container temporaneo su `api-net` | api:8080, dashboard:8080 | Sì | rete solo tra dashboard e API (`compose.dashboard.yml`) | `check.sh` (controlli positivi) |
+| computer (host) | dashboard su `127.0.0.1:${DASHBOARD_PORT}` | Sì, solo in locale | porta pubblicata solo su 127.0.0.1 (RS4) | `check.sh` (controllo positivo e configurazione), `tests/e2e/dashboard.sh` |
+| esche / proxy / attaccante | API e dashboard (nome, IP su `events-net`, `api-net`, `ui-net`) | No | la dashboard è fuori dalla portata dell'attaccante | `check.sh` |
+| container temporaneo su `api-net` | database eventi, collettore, canary di gestione | No | dalla rete della dashboard non si arriva a raccolta e gestione | `check.sh` |
+| API | database eventi | Sì, come `api_ro` (sola lettura, senza `trap_tokens` né valore degli honeytoken) | lo prepara il servizio una tantum `api-db-role`, anche su un database già esistente | `tests/e2e/dashboard.sh` |
+| host | indirizzo sulle reti `decoy-net`, `ssh-backend`, `mgmt-net`, `events-net`, `api-net` | No | reti `isolated`: senza, su Linux i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 | `check.sh` |
 | tutti i container del progetto | rotta di default (verso host o Internet) | No | reti `internal` (scopre una rete che smettesse di esserlo) | `check.sh` (con controllo positivo su una rete normale) |
 | attaccante via proxy | port forwarding TCP (locale e remoto), sftp | No | il proxy sta su più reti | `ProxyServerTest` |
 | attaccante via proxy | agent forwarding, X11 | No | rifiutati per configurazione (`setAgentFactory(null)`, `RejectAllForwardingFilter`) | prova manuale con client OpenSSH durante la revisione |

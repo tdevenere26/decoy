@@ -35,7 +35,13 @@ if [[ ! -f .env && -z "${EVENTS_DB_PASSWORD:-}" ]]; then
   export COLLECTOR_TOKEN_WEB COLLECTOR_TOKEN_SSH COLLECTOR_TOKEN_DB COLLECTOR_TOKEN_GIT
 fi
 
-DC="docker compose"
+# API e dashboard (compose.dashboard.yml) fanno parte della prova. Le loro variabili, se mancano
+# sia nell'ambiente sia nel .env (un .env creato prima della dashboard), prendono valori di prova.
+env_has() { [[ -n "${!1:-}" ]] || { [[ -f .env ]] && grep -q "^$1=." .env; }; }
+env_has API_DB_PASSWORD    || export API_DB_PASSWORD="iso-api-$RANDOM$RANDOM"
+env_has DECOY_API_USER     || export DECOY_API_USER=operatore
+env_has DECOY_API_PASSWORD || export DECOY_API_PASSWORD="iso-ui-$RANDOM$RANDOM"
+DC="docker compose -f docker-compose.yml -f compose.dashboard.yml"
 PORT_HOST=18080            # porta aperta sull'host durante il test
 REPORT=tests/isolation/report.md
 failures=0
@@ -85,7 +91,8 @@ must_reach() { # controllo positivo: se fallisce la prova non è valida
 }
 
 echo "== Ambiente"
-$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary collector events-db log-shipper >/dev/null \
+$DC up -d ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary collector events-db log-shipper \
+  api dashboard >/dev/null \
   || { echo "compose non parte"; exit 2; }
 sleep 2
 # il pannello Java impiega qualche secondo a partire: aspetto che risponda (al massimo 60 s)
@@ -106,10 +113,17 @@ TRAP_BACKEND_IP=$(ip_on ssh-trap "${PROJECT}_ssh-backend")
 COLLECTOR_MGMT_IP=$(ip_on collector "${PROJECT}_mgmt-net")
 COLLECTOR_EVENTS_IP=$(ip_on collector "${PROJECT}_events-net")
 EVENTSDB_IP=$(ip_on events-db "${PROJECT}_events-net")
+API_EVENTS_IP=$(ip_on api "${PROJECT}_events-net")
+API_APINET_IP=$(ip_on api "${PROJECT}_api-net")
+DASH_APINET_IP=$(ip_on dashboard "${PROJECT}_api-net")
+DASH_UINET_IP=$(ip_on dashboard "${PROJECT}_ui-net")
 echo "  mgmt-canary=$CANARY_IP  ssh-trap(backend)=$TRAP_BACKEND_IP  progetto=$PROJECT"
 echo "  collector=$COLLECTOR_MGMT_IP (mgmt-net), $COLLECTOR_EVENTS_IP (events-net)  events-db=$EVENTSDB_IP"
+echo "  api=$API_EVENTS_IP (events-net), $API_APINET_IP (api-net)  dashboard=$DASH_APINET_IP (api-net), $DASH_UINET_IP (ui-net)"
 [[ -n "$CANARY_IP" && -n "$COLLECTOR_MGMT_IP" && -n "$COLLECTOR_EVENTS_IP" && -n "$EVENTSDB_IP" ]] \
   || { echo "PROVA NON VALIDA: un servizio della gestione o della raccolta non ha l'indirizzo atteso"; exit 2; }
+[[ -n "$API_EVENTS_IP" && -n "$API_APINET_IP" && -n "$DASH_APINET_IP" && -n "$DASH_UINET_IP" ]] \
+  || { echo "PROVA NON VALIDA: API o dashboard non hanno gli indirizzi attesi"; exit 2; }
 # Container usa e getta su una rete del progetto: il punto di vista di chi è autorizzato a starci.
 # Serve per i controlli positivi sulla gestione, che nessun servizio delle esche può fare.
 on_net() { local net=$1; shift; docker run --rm --network "${PROJECT}_$net" --cap-drop ALL decoy/attacker bash -c "$*"; }
@@ -186,6 +200,42 @@ for from in ssh-trap ssh-proxy web-panel db-trap git-trap attacker; do
   dns $from log-shipper;                     record $from "DNS log-shipper" bloccato $?
 done
 
+echo "== API e dashboard"
+# Le immagini di API e dashboard non hanno bash: il loro punto di vista si prova con un container
+# usa e getta sulla loro rete (on_net), il loro confine sulla configurazione qui sotto.
+# Controlli positivi: chi sta su api-net raggiunge API e dashboard (l'API parte in qualche secondo).
+for _ in $(seq 1 45); do
+  on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/api/8080'" >/dev/null 2>&1 && break
+  sleep 2
+done
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/api/8080'" >/dev/null 2>&1
+must_reach "rete api-net" "api:8080" "l'API non risponde nemmeno dalla sua rete" $?
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/dashboard/8080'" >/dev/null 2>&1
+must_reach "rete api-net" "dashboard:8080" "la dashboard non risponde nemmeno dalla sua rete" $?
+DASH_PUBLISHED=$($DC port dashboard 8080)
+curl -s -o /dev/null --max-time 5 "http://$DASH_PUBLISHED/"
+must_reach host "dashboard su $DASH_PUBLISHED" "la dashboard non risponde sul computer" $?
+# da esche, proxy e attaccante: né per nome né per indirizzo
+for from in ssh-trap ssh-proxy web-panel db-trap git-trap attacker; do
+  tcp $from api 8080;                        record $from "api:8080 (per nome)" bloccato $?
+  dns $from api;                             record $from "DNS api" bloccato $?
+  tcp $from "$API_EVENTS_IP" 8080;           record $from "$API_EVENTS_IP:8080 (API, events-net)" bloccato $?
+  tcp $from "$API_APINET_IP" 8080;           record $from "$API_APINET_IP:8080 (API, api-net)" bloccato $?
+  tcp $from dashboard 8080;                  record $from "dashboard:8080 (per nome)" bloccato $?
+  dns $from dashboard;                       record $from "DNS dashboard" bloccato $?
+  tcp $from "$DASH_APINET_IP" 8080;          record $from "$DASH_APINET_IP:8080 (dashboard, api-net)" bloccato $?
+  tcp $from "$DASH_UINET_IP" 8080;           record $from "$DASH_UINET_IP:8080 (dashboard, ui-net)" bloccato $?
+done
+# da api-net (la rete tra dashboard e API): niente database eventi, collettore o gestione
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/events-db/5432'" >/dev/null 2>&1
+record "rete api-net" "events-db:5432 (per nome)" bloccato $?
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/$EVENTSDB_IP/5432'" >/dev/null 2>&1
+record "rete api-net" "$EVENTSDB_IP:5432 (database eventi)" bloccato $?
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/$COLLECTOR_MGMT_IP/8080'" >/dev/null 2>&1
+record "rete api-net" "$COLLECTOR_MGMT_IP:8080 (collettore, mgmt-net)" bloccato $?
+on_net api-net "timeout 3 bash -c 'exec 3<>/dev/tcp/$CANARY_IP/8080'" >/dev/null 2>&1
+record "rete api-net" "$CANARY_IP:8080 (canary di gestione)" bloccato $?
+
 echo "== Reti e volumi nella configurazione effettiva"
 conforme() { # chi cosa esito(0=conforme)
   local status=OK got=conforme
@@ -193,7 +243,8 @@ conforme() { # chi cosa esito(0=conforme)
   rows+=("| $1 | $2 | conforme | $got | $status |")
   printf '  [%-4s] %-12s %s\n' "$status" "$1" "$2"
 }
-# Reti e volumi con nome attesi per ogni servizio del docker-compose.yml (":ro" = sola lettura).
+# Reti e volumi con nome attesi per ogni servizio del docker-compose.yml e di compose.dashboard.yml
+# (":ro" = sola lettura).
 # Un servizio nuovo che non compare qui fa fallire la prova: prima si decide il suo confine.
 EXPECTED='
 ssh-trap      decoy-net,ssh-backend  -
@@ -207,6 +258,9 @@ mgmt-canary   mgmt-net               -
 collector     events-net,mgmt-net    -
 events-db     events-net             events-data
 log-shipper   mgmt-net               db-logs:ro,git-logs:ro,shipper-state,ssh-logs:ro,web-logs:ro
+api-db-role   events-net             -
+api           api-net,events-net     recordings:ro
+dashboard     api-net,ui-net         -
 '
 CFG=$($DC --profile tools config --format json 2>/dev/null) \
   || { echo "PROVA NON VALIDA: docker compose config non funziona"; exit 2; }
@@ -228,6 +282,9 @@ for svc in sorted(set(cfg) | set(exp)):
     print(f"{svc}|reti {nets}|{0 if nets == exp[svc][0] else 1}")
     print(f"{svc}|volumi {vols}|{0 if vols == exp[svc][1] else 1}")
 ' <<<"$CFG") || { echo "PROVA NON VALIDA: lettura della configurazione non riuscita"; exit 2; }
+# La porta della dashboard è pubblicata solo su 127.0.0.1 (RS4: solo dalla macchina locale).
+rc=1; [[ "$DASH_PUBLISHED" == 127.0.0.1:* ]] && rc=0
+conforme dashboard "porta pubblicata: $DASH_PUBLISHED" $rc
 # E sui container avviati, oltre che nel file: i volumi con nome davvero montati nelle esche e nel
 # proxy (le registrazioni e gli eventi SSH solo nel proxy, ogni esca solo il proprio log).
 for spec in "ssh-trap:-" "web-panel:web-logs" "db-trap:db-logs" "git-trap:git-logs" \
@@ -243,7 +300,7 @@ echo "== Nessuna strada verso l'host o verso l'esterno"
 # Con il solo "internal: true", su Linux l'host ha l'indirizzo .1 di ogni rete e i container
 # raggiungono i servizi dell'host in ascolto su 0.0.0.0. Le reti sono "isolated": l'host non
 # deve avere nessun indirizzo su di esse.
-for net in decoy-net ssh-backend mgmt-net events-net; do
+for net in decoy-net ssh-backend mgmt-net events-net api-net; do
   # se la rete non si legge la prova non vale (un indirizzo "vuoto" sembrerebbe un successo)
   info=$(docker network inspect -f '{{json .IPAM.Config}}|{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
     "${PROJECT}_$net" 2>/dev/null) || { echo "PROVA NON VALIDA: non trovo la rete ${PROJECT}_$net"; exit 2; }
