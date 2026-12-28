@@ -17,6 +17,7 @@
     <module>ssh-proxy</module>
     <module>traps/web-panel</module>
     <module>orchestrator</module>
+    <module>api</module>
   </modules>
 
   <properties>
