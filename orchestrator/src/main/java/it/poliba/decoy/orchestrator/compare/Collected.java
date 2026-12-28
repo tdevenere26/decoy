@@ -35,5 +35,17 @@ public record Collected(
             @JsonProperty("trap_type") String trapType,
             @JsonProperty("event_type") String eventType,
             @JsonProperty("source_ip") String sourceIp,
-            @JsonProperty("mitre_technique") String technique) {}
+            @JsonProperty("mitre_technique") String technique,
+            Fingerprint fingerprint) {
+
+        public Event(String id, String timestamp, String trapType, String eventType, String sourceIp,
+                String technique) {
+            this(id, timestamp, trapType, eventType, sourceIp, technique, null);
+        }
+    }
+
+    /** L'impronta del client rilevata dalle esche (RF16). */
+    public record Fingerprint(
+            @JsonProperty("user_agent") String userAgent,
+            @JsonProperty("ssh_banner") String sshBanner) {}
 }

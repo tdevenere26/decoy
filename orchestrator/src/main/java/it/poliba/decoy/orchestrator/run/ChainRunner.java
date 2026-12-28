@@ -3,7 +3,9 @@ package it.poliba.decoy.orchestrator.run;
 import it.poliba.decoy.orchestrator.chain.Chain;
 import it.poliba.decoy.orchestrator.chain.Step;
 import it.poliba.decoy.orchestrator.chain.Template;
+import it.poliba.decoy.orchestrator.chain.Variant;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,6 +43,12 @@ public final class ChainRunner {
      * nel report: serve a ritrovare l'esecuzione.
      */
     public RunReport run(Chain chain) {
+        return run(Variant.none(chain));
+    }
+
+    /** Come {@link #run(Chain)}, con le pause della variante prima di ogni step. */
+    public RunReport run(Variant variant) {
+        Chain chain = variant.chain();
         String runId = newRunId();
         LOG.info("catena {} - run_id {} - {} step", chain.scenarioId(), runId, chain.steps().size());
 
@@ -54,6 +62,7 @@ public final class ChainRunner {
                         step.id(), step.type(), step.target(), null, null, RunReport.NOT_RUN, null));
                 continue;
             }
+            pause(variant.pauses().get(results.size()));
             String stepStart = Instant.now().toString();
             String stepError = attempt(step, values);
             results.add(new RunReport.StepResult(step.id(), step.type(), step.target(), stepStart,
@@ -68,7 +77,20 @@ public final class ChainRunner {
             LOG.error("catena {} interrotta - run_id {}: {}", chain.scenarioId(), runId, error);
         }
         return new RunReport(chain.scenarioId(), runId, start, Instant.now().toString(),
-                error == null ? RunReport.DONE : RunReport.FAILED, error, results);
+                error == null ? RunReport.DONE : RunReport.FAILED, error, results,
+                chain.client() == null ? null
+                        : new RunReport.ClientIdentity(chain.client().userAgent(), chain.client().sshBanner()));
+    }
+
+    private static void pause(Duration duration) {
+        if (duration.isZero()) {
+            return;
+        }
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt(); // lo step successivo fallirà subito: chi ci ferma vuole uscire
+        }
     }
 
     /** 80 bit casuali in 20 cifre esadecimali: la colonna chain_run_id del database è varchar(20). */

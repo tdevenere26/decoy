@@ -11,6 +11,7 @@ import java.util.List;
  *
  * @param start orari in UTC, formato ISO-8601
  * @param error motivo del fallimento, null se la catena è riuscita
+ * @param client User-Agent e banner SSH impostati (RF21), null se la catena non li sceglie
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RunReport(
@@ -20,7 +21,18 @@ public record RunReport(
         @JsonProperty("fine") String end,
         @JsonProperty("esito") String result,
         @JsonProperty("errore") String error,
-        @JsonProperty("step") List<StepResult> steps) {
+        @JsonProperty("step") List<StepResult> steps,
+        @JsonProperty("client") ClientIdentity client) {
+
+    public RunReport(String scenario, String runId, String start, String end, String result, String error,
+            List<StepResult> steps) {
+        this(scenario, runId, start, end, result, error, steps, null);
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ClientIdentity(
+            @JsonProperty("user_agent") String userAgent,
+            @JsonProperty("ssh_banner") String sshBanner) {}
 
     public static final String DONE = "riuscita";
     public static final String FAILED = "fallita";

@@ -41,6 +41,16 @@ final class HttpStepExecutor {
             .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
+    private final String userAgent;
+
+    HttpStepExecutor() {
+        this(null);
+    }
+
+    /** @param userAgent null = quello del client di Java */
+    HttpStepExecutor(String userAgent) {
+        this.userAgent = userAgent;
+    }
 
     String execute(Step.Http step, Map<String, String> values) throws StepFailedException {
         Target t = Target.parse(step.target());
@@ -51,6 +61,9 @@ final class HttpStepExecutor {
         LOG.info("[{}] {} {}", step.id(), step.method(), base + step.path() + readableQuery(step.query()));
 
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url));
+        if (userAgent != null) {
+            b.header("User-Agent", userAgent);
+        }
         if (step.method().equals("POST")) {
             b.header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(formBody(step.form(), values)));

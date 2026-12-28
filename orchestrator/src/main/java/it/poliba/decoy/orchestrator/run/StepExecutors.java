@@ -1,5 +1,6 @@
 package it.poliba.decoy.orchestrator.run;
 
+import it.poliba.decoy.orchestrator.chain.Chain;
 import it.poliba.decoy.orchestrator.chain.Step;
 import java.util.Map;
 
@@ -13,9 +14,15 @@ import java.util.Map;
  */
 public final class StepExecutors implements StepExecutor, AutoCloseable {
 
-    private final SshStepExecutor ssh = new SshStepExecutor();
-    private final HttpStepExecutor http = new HttpStepExecutor();
+    private final SshStepExecutor ssh;
+    private final HttpStepExecutor http;
     private final DbStepExecutor db = new DbStepExecutor();
+
+    /** @param client come si presenta l'attaccante (RF21); null = i valori delle librerie */
+    public StepExecutors(Chain.Client client) {
+        ssh = new SshStepExecutor(client == null ? null : client.sshBanner());
+        http = new HttpStepExecutor(client == null ? null : client.userAgent());
+    }
 
     @Override
     public String execute(Step step, Map<String, String> values) throws StepFailedException {
