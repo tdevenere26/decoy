@@ -1,6 +1,7 @@
 package it.poliba.decoy.collector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -14,9 +15,12 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -33,6 +37,7 @@ import tools.jackson.databind.node.ArrayNode;
  * del database eventi del laboratorio.
  */
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CollectorIntegrationTest {
 
@@ -230,6 +235,54 @@ class CollectorIntegrationTest {
             assertEquals(1, count("details->>'honeytoken_read' = 'HT-44' AND mitre_technique = 'T1552.001'"));
         } finally {
             db.sql("DELETE FROM honeytokens WHERE honeytoken_id = 'HT-44'").update();
+        }
+    }
+
+    // --- il log del collettore e le righe ostili (RS17) ---
+
+    private static String webLine(String type, String srcIp, String details) {
+        return "{\"ts\":\"2026-12-23T10:00:00Z\",\"type\":\"" + type + "\",\"src_ip\":\"" + srcIp + "\",\"details\":" + details + "}";
+    }
+
+    @Test
+    void ilLogDelCollettoreNonRipeteIlContenutoDelleRigheRespinte(CapturedOutput out) throws Exception {
+        String segreto = "Estate2024-segreta";
+        List<String> righe = List.of(
+                "password=" + segreto + " non json",
+                webLine("web.logout", segreto, "{\"password\":\"" + segreto + "\"}"),
+                webLine("web." + segreto, "10.0.0.1", "{}"),
+                webLine("web.finto\\n2026-12-23 riga finta\\u001b[2J\\u202e", "10.0.0.1", "{}"),
+                "\n2026-12-23 riga finta \u001b[31m");
+        assertEquals(5, json(post(WEB, body(righe))).get("rejected").asInt());
+        String log = out.getAll();
+        assertEquals(5, log.split("riga di web-01 respinta", -1).length - 1, log);
+        assertFalse(log.contains(segreto), log);
+        assertFalse(log.contains("riga finta"), log);
+        assertFalse(log.contains("\u001b[2J") || log.contains("\u202e"), log);
+        assertTrue(log.contains("/source_ip"), log);                  // il motivo resta leggibile
+        assertTrue(log.contains("tipo di evento web sconosciuto"), log);
+    }
+
+    @Test
+    void ilCarattereNulNonBloccaLaRaccolta() throws Exception {
+        // PostgreSQL non accetta NUL né surrogati spaiati in un jsonb: senza neutralizzarli la richiesta
+        // darebbe 500 e Fluent Bit la ripeterebbe all'infinito, fermando la sorgente
+        String l = webLine("web.search", "10.0.0.1", "{\"q\":\"a\\u0000b\\ud800c\",\"\\u0000k\":[\"\\u0000\"]}");
+        String buona = webLine("web.logout", "10.0.0.2", "{}");
+        HttpResponse<String> r = post(WEB, body(List.of(l, buona)));
+        assertEquals(200, r.statusCode(), r.body());
+        assertEquals(2, json(r).get("accepted").asInt());
+        assertEquals(1, count("details->>'q' = 'a\uFFFDb\uFFFDc'"));
+    }
+
+    @Test
+    void unEventoCheIlDatabaseRifiutaNonFermaGliAltri() throws Exception {
+        db.sql("ALTER TABLE events ADD CONSTRAINT prova CHECK (source_ip <> '10.0.0.66')").update();
+        try {
+            HttpResponse<String> r = post(WEB, body(List.of(webLine("web.logout", "10.0.0.66", "{}"), webLine("web.logout", "10.0.0.2", "{}"))));
+            assertEquals("{\"accepted\":1,\"duplicates\":0,\"ignored\":0,\"rejected\":1}", r.body());
+        } finally {
+            db.sql("ALTER TABLE events DROP CONSTRAINT prova").update();
         }
     }
 }

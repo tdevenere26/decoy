@@ -11,8 +11,12 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.StringNode;
 
 /**
  * Da righe di log grezze di una sorgente autenticata a eventi salvati.
@@ -25,7 +29,10 @@ import tools.jackson.databind.node.ObjectNode;
 public class IngestService {
 
     private static final Logger LOG = LoggerFactory.getLogger(IngestService.class);
-    private static final int LOGGED_CHARS = 200;
+    private static final char REPLACEMENT = '\uFFFD';
+    /** Motivi in cui la parte dopo ": " è scritta dal collettore; negli altri può venire dalla riga. */
+    private static final List<String> SAFE_REASONS = List.of("campo mancante: ", "honeytoken non nel catalogo: ",
+            "non rispetta lo schema evento: ", "nessun adattatore per il tipo ");
 
     private final Map<String, LogAdapter> adapters = new HashMap<>();
     private final EventSchema schema;
@@ -59,18 +66,26 @@ public class IngestService {
             Outcome o;
             try {
                 o = translate(source, adapter, places, line);
+                if (o.event() != null) {
+                    if (store.insert(o.event())) {
+                        accepted++;
+                    } else {
+                        duplicates++;
+                    }
+                    continue;
+                }
             } catch (BadLineException ex) {
-                o = Outcome.rejected(ex.getMessage());
+                o = Outcome.rejected(safeReason(ex.getMessage()));
+            } catch (DataIntegrityViolationException ex) {
+                // ritentare non servirebbe: con un errore 500 Fluent Bit ripeterebbe l'invio
+                // all'infinito, e una riga sola fermerebbe la sorgente
+                o = Outcome.rejected("il database non accetta l'evento");
             }
             if (o.rejectReason() != null) {
                 rejected++;
-                LOG.warn("riga di {} respinta: {} | {}", source.trapId(), o.rejectReason(), preview(line));
-            } else if (o.event() == null) {
-                ignored++;
-            } else if (store.insert(o.event())) {
-                accepted++;
+                LOG.warn("riga di {} respinta: {} | {}", source.trapId(), o.rejectReason(), describe(source, line));
             } else {
-                duplicates++;
+                ignored++;
             }
         }
         if (accepted > 0) {
@@ -104,6 +119,7 @@ public class IngestService {
             return Outcome.IGNORED;
         }
         ObjectNode e = ev.get();
+        neutralize(e);
         e.put("event_id", eventId(source, line).toString());
         e.put("trap_id", source.trapId());
         e.put("trap_type", source.trapType());
@@ -114,7 +130,9 @@ public class IngestService {
         techniques.apply(e);
         List<String> errors = schema.validate(e);
         if (!errors.isEmpty()) {
-            return Outcome.rejected("non rispetta lo schema evento: " + errors);
+            // solo i campi sbagliati: il messaggio della libreria può ripetere il valore
+            return Outcome.rejected("non rispetta lo schema evento: "
+                    + errors.stream().map(x -> x.contains(": ") ? x.substring(0, x.indexOf(": ")) : x).distinct().toList());
         }
         return new Outcome(e, null);
     }
@@ -127,16 +145,60 @@ public class IngestService {
         return UUID.nameUUIDFromBytes((source.trapId() + "\n" + line).getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Inizio della riga per il log, con i caratteri di controllo resi visibili (niente righe finte). */
-    static String preview(String line) {
-        if (line == null) {
-            return "";
+    /**
+     * La riga respinta, per il log: MAI il contenuto. Può esserci una password (digitata nel campo
+     * sbagliato, o dentro un comando) o testo scelto dall'attaccante per confondere chi legge.
+     * Lunghezza e impronta bastano a ritrovarla nel log dell'esca, che resta l'originale.
+     */
+    private static String describe(Source source, String line) {
+        return line == null ? "vuota" : line.length() + " caratteri, impronta " + eventId(source, line);
+    }
+
+    private static String safeReason(String reason) {
+        int value = reason.indexOf(": ");
+        return value < 0 || SAFE_REASONS.stream().anyMatch(reason::startsWith) ? reason
+                : reason.substring(0, value) + " (valore omesso)";
+    }
+
+    /**
+     * Sostituisce i caratteri che PostgreSQL non può salvare in un jsonb (NUL e surrogati spaiati).
+     * Gli altri caratteri di controllo restano: sono la prova di quello che è stato inviato.
+     */
+    private static void neutralize(ObjectNode o) {
+        for (String name : List.copyOf(o.propertyNames())) {
+            JsonNode v = clean(o.get(name));
+            String safe = clean(name);
+            if (!safe.equals(name)) {
+                o.remove(name);
+            }
+            o.set(safe, v);
         }
-        String s = line.length() > LOGGED_CHARS ? line.substring(0, LOGGED_CHARS) + "…" : line;
-        StringBuilder b = new StringBuilder(s.length());
-        for (char c : s.toCharArray()) {
-            b.append(Character.isISOControl(c) ? String.format("\\u%04x", (int) c) : String.valueOf(c));
+    }
+
+    private static JsonNode clean(JsonNode v) {
+        if (v instanceof ObjectNode child) {
+            neutralize(child);
+        } else if (v instanceof ArrayNode a) {
+            for (int i = 0; i < a.size(); i++) {
+                a.set(i, clean(a.get(i)));
+            }
+        } else if (v.isString()) {
+            return StringNode.valueOf(clean(v.asString()));
         }
-        return b.toString();
+        return v;
+    }
+
+    private static String clean(String s) {
+        StringBuilder b = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                i++;
+            } else if (c == 0 || Character.isSurrogate(c)) {
+                b = b == null ? new StringBuilder(s) : b;
+                b.setCharAt(i, REPLACEMENT);
+            }
+        }
+        return b == null ? s : b.toString();
     }
 }
