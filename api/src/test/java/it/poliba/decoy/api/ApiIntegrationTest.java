@@ -45,6 +45,9 @@ class ApiIntegrationTest {
                 {"version":2,"width":80,"height":24}
                 [0.1,"o","\\u001b[31mciao<script>\\u001b[0m"]
                 [0.2,"i","ls"]
+                [1]
+                [0.25,"o",42]
+                [0.26,"o","\\u001b]0;titolo mai chiuso\\ndopo-osc"]
                 [0.3,"o"
                 """);
         r.add("spring.datasource.url", DB::getJdbcUrl);
@@ -114,6 +117,8 @@ class ApiIntegrationTest {
         String body = get("/api/recordings/" + CAST).body();
         assertTrue(body.contains("ciao<script>"));
         assertFalse(body.contains("\\u001"));
+        // righe con un'altra forma ([1], testo non stringa) saltate; OSC mai chiuso: il testo dopo resta
+        assertTrue(body.contains("dopo-osc"), body);
         assertEquals(400, get("/api/recordings/altro.txt").statusCode());
         assertEquals(404, get("/api/recordings/00000000-0000-0000-0000-000000000000.cast").statusCode());
     }
