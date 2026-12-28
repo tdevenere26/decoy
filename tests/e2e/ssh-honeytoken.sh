@@ -152,4 +152,18 @@ grep '"type":"ssh.auth.failed"' <<<"$EV" | grep -q '"username":"svc-backup"' \
 grep -qF "$HT04_SSH_PASSWORD" <<<"$EV" && fail "la password di HT-04 è negli eventi del proxy"
 ok "con HT-04 si entra come svc-backup; il proxy registra login e tentativo, senza la password"
 
+echo "== 8. Ricognizione credibile (RF26): job pianificati, servizi, pagina di stato"
+OUT=$(as_admin 'cat /etc/cron.d/*; crontab -l; ps -eo comm; curl -s http://127.0.0.1:8080/')
+for want in '/opt/backup/backup.sh' 'disco.txt' '^cron$' '^nginx$' '^sshd$' 'Stato dei backup'; do
+  grep -q -- "$want" <<<"$OUT" || fail "nella ricognizione manca: $want"
+done
+grep -qE '^[^#].*backup\.sh' <<<"$(as_admin 'cat /etc/cron.d/backup')" && fail "il job del backup è attivo: userebbe HT-03 da solo"
+# il web dell'esca non è una strada che evita il proxy: da fuori non risponde nessun indirizzo dell'esca
+IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_decoy-net\").IPAddress}}" "$($DC ps -q ssh-trap)")
+[[ -n "$IP" ]] || fail "prova non valida: indirizzo dell'esca non trovato"
+if attacker "curl -s -o /dev/null --max-time 3 http://$IP:8080/ || curl -s -o /dev/null --max-time 3 http://$IP/" >/dev/null 2>&1; then
+  fail "il servizio web dell'esca si raggiunge senza passare dal proxy"
+fi
+ok "cron, nginx e crontab veri; il web risponde solo dall'interno dell'esca"
+
 echo PASS

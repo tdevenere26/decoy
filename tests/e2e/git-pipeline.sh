@@ -58,6 +58,9 @@ $DC up -d ssh-trap ssh-proxy db-trap git-trap >/dev/null
 echo "== Attendo che Gitea sia pronto"
 wait_gitea
 ok "Gitea raggiungibile come git.corp.local:3000"
+grep -q 'segreto della pipeline presente: DB_DEPLOY_PASSWORD' <<<"$($DC logs git-trap 2>/dev/null)" \
+  || fail "HT-02 non è tra i segreti della pipeline (RF7)"
+ok "HT-02 è anche nei segreti della pipeline (DB_DEPLOY_PASSWORD)"
 
 echo "== 1. Senza login il repository non si vede"
 code=$(attacker "curl -s -o /dev/null -w '%{http_code}' $GIT/infra/deploy-pipeline")

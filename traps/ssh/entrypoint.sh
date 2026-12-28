@@ -83,6 +83,17 @@ sed -i '/^DB_PASSWORD=/d' /opt/backup/backup.conf
 echo "DB_PASSWORD=${HT03_SSH_DB_PASSWORD}" >> /opt/backup/backup.conf
 unset HT03_SSH_DB_PASSWORD
 
+# RF26: i servizi di un piccolo server. Il job del backup in /etc/cron.d/backup è sospeso di proposito:
+# se partisse, userebbe HT-03 e sembrerebbe un attacco.
+if id admin >/dev/null 2>&1; then
+  echo '0 8 * * 1 df -h > $HOME/disco.txt' > /var/spool/cron/crontabs/admin
+  chown admin:crontab /var/spool/cron/crontabs/admin
+  chmod 0600 /var/spool/cron/crontabs/admin
+fi
+rm -f /var/run/crond.pid /run/nginx.pid
+cron
+nginx
+
 # Chiavi host nuove a ogni avvio: l'esca viene ricreata dopo ogni catena di attacco.
 ssh-keygen -A >/dev/null
 

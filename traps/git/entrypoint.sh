@@ -93,7 +93,17 @@ if [ ! -f "$MARKER" ]; then
   cd / && rm -rf "$W"
   touch "$MARKER"
 fi
-unset ADMIN_PW
+
+# HT-02 anche come segreto della pipeline (RF7): è quello che il workflow usa oggi come
+# secrets.DB_DEPLOY_PASSWORD. Gitea non lo mostra a nessuno, nemmeno all'amministratore: si può solo
+# vedere che esiste. A ogni avvio, così segue il valore del .env.
+SECRETS=http://127.0.0.1:3000/api/v1/repos/infra/deploy-pipeline/actions/secrets
+curl -fs -o /dev/null -u "marco.r:$ADMIN_PW" -X PUT -H 'Content-Type: application/json' \
+  -d "{\"data\":\"$HT02_CI_DB_PASSWORD\"}" "$SECRETS/DB_DEPLOY_PASSWORD"
+curl -fs -u "marco.r:$ADMIN_PW" "$SECRETS" | grep -q DB_DEPLOY_PASSWORD \
+  || { echo "ERRORE: segreto della pipeline non salvato" >&2; exit 1; }
+echo "segreto della pipeline presente: DB_DEPLOY_PASSWORD"
+unset ADMIN_PW SECRETS
 
 kill -TERM "$TMP_PID"; wait "$TMP_PID" 2>/dev/null || true
 G=$G_REAL
