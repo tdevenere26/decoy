@@ -27,6 +27,7 @@ services:
       GIT_DEPLOY_PASSWORD: ${GIT_DEPLOY_PASSWORD:?copia .env.example in .env}
       # honeytoken HT-03: scritto all'avvio in /opt/backup/backup.conf (mai nell'immagine)
       HT03_SSH_DB_PASSWORD: ${HT03_SSH_DB_PASSWORD:?copia .env.example in .env}
+      HT04_SSH_PASSWORD: ${HT04_SSH_PASSWORD:?copia .env.example in .env}
     <<: *minimi-privilegi
     cap_add:
       # entrypoint: crea gli utenti e copia i loro file finti
@@ -66,6 +67,7 @@ services:
       TARGET_HOST: trap-backend
       TARGET_PORT: "22"
       LISTEN_PORT: "22"
+      RECORDINGS_RETENTION: ${EVENTS_RETENTION:-PT0S}     # come per gli eventi (RS15); PT0S = spenta
     volumes:
       - recordings:/recordings            # scritto SOLO qui; nessuna esca lo monta
       - proxy-hostkey:/var/lib/ssh-proxy
@@ -131,6 +133,8 @@ services:
       DB_URL: jdbc:postgresql://db-prod.internal:5432/gestionale
       PANEL_DB_PASSWORD: ${PANEL_DB_PASSWORD:?copia .env.example in .env}
       HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:?copia .env.example in .env}
+      # honeytoken HT-04: l'account SSH di servizio, scritto in un documento del pannello
+      HT04_SSH_PASSWORD: ${HT04_SSH_PASSWORD:?copia .env.example in .env}
     <<: *minimi-privilegi                # gira come utente normale: nessuna capability
     volumes:
       - web-logs:/var/log/decoy/web        # eventi JSON lines (per Fluent Bit, passo 8)
@@ -168,6 +172,7 @@ services:
   mgmt-canary:
     image: busybox:1.37
     command: ["httpd", "-f", "-p", "8080"]
+    user: "65534:65534"                  # nobody (RS12)
     <<: *minimi-privilegi
     cpus: 0.25
     mem_limit: 32m

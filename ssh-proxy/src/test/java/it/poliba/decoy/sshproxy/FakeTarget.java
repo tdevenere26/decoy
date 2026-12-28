@@ -20,7 +20,7 @@ import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
  *
  * <p>Utente "admin", password "s3cret". Comandi exec: "echo X" stampa X, "exit N" esce con N,
  * "flood" scrive dati senza sosta. La shell interattiva ripete ogni riga ricevuta preceduta da "> "
- * ed esce con "exit". Una password sbagliata può essere rifiutata in ritardo (come fa OpenSSH),
+ * ed esce con "exit"; "sudo" chiede una password (come sudo vero) e risponde "Sorry". Una password sbagliata può essere rifiutata in ritardo (come fa OpenSSH),
  * senza bloccare i thread di rete del finto bersaglio.
  */
 final class FakeTarget implements AutoCloseable {
@@ -128,6 +128,12 @@ final class FakeTarget implements AutoCloseable {
             while ((line = r.readLine()) != null) {
                 if (line.equals("exit")) {
                     break;
+                }
+                if (line.equals("sudo")) {
+                    write("[sudo] password for admin: ");
+                    r.readLine();
+                    write("\nSorry, try again.\n");
+                    continue;
                 }
                 write("> " + line + "\n");
             }

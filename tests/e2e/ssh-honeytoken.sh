@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prova end-to-end del passo 5 (RF4, RF26, RF7): l'honeytoken HT-03 nell'esca SSH.
+# Prova end-to-end del passo 5 (RF4, RF26, RF7): gli honeytoken dell'esca SSH, HT-03 e HT-04.
 #   login come admin -> notes.txt rimanda a /opt/backup/backup.conf -> lì c'è la password del
 #   database (HT-03) -> accesso al database esca come backup_job, da fuori e dall'esca stessa
 # e quello che resta: nel log del database l'accesso (e il tentativo sbagliato) di backup_job,
@@ -17,6 +17,7 @@ export DB_SUPERUSER_PASSWORD="e2e-Super-$RANDOM$RANDOM"
 export PANEL_DB_PASSWORD="e2e-Panel-$RANDOM" HT01_DB_PASSWORD="HT01-e2e-$RANDOM$RANDOM"
 export GIT_DEPLOY_PASSWORD="Git-Deploy-$RANDOM$RANDOM" HT02_CI_DB_PASSWORD="HT02-e2e-$RANDOM$RANDOM"
 export HT03_SSH_DB_PASSWORD="HT03-e2e-$RANDOM$RANDOM"
+export HT04_SSH_PASSWORD="HT04-e2e-$RANDOM$RANDOM"
 DC="docker compose"
 SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 ok()   { echo "  [OK]   $*"; }
@@ -127,5 +128,42 @@ grep -qF "$OLD" <<<"$NEWCONF" && fail "dopo il ripristino backup.conf contiene a
 OUT=$(psql_as backup_job "$OLD" 'SELECT 1' || true)
 grep -q "password authentication failed" <<<"$OUT" || fail "il vecchio token non è respinto: $OUT"
 ok "un riavvio non duplica la riga; dopo il ripristino vale solo il nuovo token"
+
+echo "== 7. HT-04 (RF4): l'account di servizio svc-backup, con la password del documento del pannello"
+as_svc() { attacker "sshpass -p '$1' ssh $SSH_OPTS svc-backup@srv-backup-01 $(printf '%q' "$2")"; }
+[[ "$(as_svc "$HT04_SSH_PASSWORD" 'id -un')" == svc-backup ]] \
+  || fail "con la password di HT-04 non si entra come svc-backup (dal proxy)"
+if as_svc "altra-$RANDOM$RANDOM" true >/dev/null 2>&1; then fail "svc-backup entra con una password sbagliata"; fi
+ENV1=$($DC exec -T ssh-trap sh -c "tr '\\0' '\\n' < /proc/1/environ")
+[[ -n "$ENV1" ]] || fail "prova non valida: ambiente del processo 1 non letto"
+grep -qF "$HT04_SSH_PASSWORD" <<<"$ENV1" && fail "HT-04 è nell'ambiente di sshd"
+CID=$(docker create decoy/ssh-trap)
+HIT=$(docker export "$CID" | grep -a -c -F "$HT04_SSH_PASSWORD" || true)
+docker rm "$CID" >/dev/null
+[[ "$HIT" == 0 ]] || fail "nel file system dell'immagine c'è HT-04"
+# il proxy registra il login riuscito di svc-backup (il collettore lo traduce in honeytoken_used),
+# senza la password. Il volume si legge con un'immagine già presente, senza rete.
+EV=$(docker run --rm --network none --entrypoint cat -v "${COMPOSE_PROJECT_NAME}_ssh-logs:/l:ro" \
+     decoy/ssh-trap /l/events.jsonl)
+grep '"type":"ssh.auth.success"' <<<"$EV" | grep -q '"username":"svc-backup"' \
+  || fail "il proxy non ha registrato il login di svc-backup"
+grep '"type":"ssh.auth.failed"' <<<"$EV" | grep -q '"username":"svc-backup"' \
+  || fail "il proxy non ha registrato il tentativo sbagliato di svc-backup"
+grep -qF "$HT04_SSH_PASSWORD" <<<"$EV" && fail "la password di HT-04 è negli eventi del proxy"
+ok "con HT-04 si entra come svc-backup; il proxy registra login e tentativo, senza la password"
+
+echo "== 8. Ricognizione credibile (RF26): job pianificati, servizi, pagina di stato"
+OUT=$(as_admin 'cat /etc/cron.d/*; crontab -l; ps -eo comm; curl -s http://127.0.0.1:8080/')
+for want in '/opt/backup/backup.sh' 'disco.txt' '^cron$' '^nginx$' '^sshd$' 'Stato dei backup'; do
+  grep -q -- "$want" <<<"$OUT" || fail "nella ricognizione manca: $want"
+done
+grep -qE '^[^#].*backup\.sh' <<<"$(as_admin 'cat /etc/cron.d/backup')" && fail "il job del backup è attivo: userebbe HT-03 da solo"
+# il web dell'esca non è una strada che evita il proxy: da fuori non risponde nessun indirizzo dell'esca
+IP=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${COMPOSE_PROJECT_NAME}_decoy-net\").IPAddress}}" "$($DC ps -q ssh-trap)")
+[[ -n "$IP" ]] || fail "prova non valida: indirizzo dell'esca non trovato"
+if attacker "curl -s -o /dev/null --max-time 3 http://$IP:8080/ || curl -s -o /dev/null --max-time 3 http://$IP/" >/dev/null 2>&1; then
+  fail "il servizio web dell'esca si raggiunge senza passare dal proxy"
+fi
+ok "cron, nginx e crontab veri; il web risponde solo dall'interno dell'esca"
 
 echo PASS

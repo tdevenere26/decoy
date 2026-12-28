@@ -26,12 +26,13 @@ GRANT USAGE ON SCHEMA public TO panel_app;
 GRANT SELECT ON clienti, ordini, utenti_pannello TO panel_app;
 -- una query lenta iniettata (pg_sleep) viene interrotta dopo 5 secondi
 ALTER ROLE panel_app SET statement_timeout = '5s';
--- ogni query del pannello finisce nel log: anche quelle iniettate
-ALTER ROLE panel_app SET log_statement = 'all';
--- ...ma senza i valori dei parametri: nella query di login sono l'utente e la password digitati, e
--- le password non si registrano (RS17). La SQL injection resta nel log per intero, perché
--- l'attaccante la scrive nel testo della query. Questo valore lo cambia solo il superuser.
-ALTER ROLE panel_app SET log_parameter_max_length = 0;
+-- Le query del pannello NON vanno nel log: il login è vulnerabile (RF27), quindi la password digitata
+-- fa parte del testo della query, e le password non si registrano (RS17). Nemmeno gli errori: per una
+-- query sbagliata PostgreSQL scrive nel log tutto il testo. La SQL injection resta registrata per
+-- intero negli eventi del pannello. Accessi e login falliti del ruolo restano nel log (FATAL e
+-- log_connections). Questi due valori li cambia solo il superuser.
+ALTER ROLE panel_app SET log_statement = 'none';
+ALTER ROLE panel_app SET log_min_messages = 'fatal';
 -- al massimo 12 connessioni: il pool del pannello ne usa 10 (più un margine)
 ALTER ROLE panel_app CONNECTION LIMIT 12;
 -- file temporanei (ordinamenti enormi) al massimo 100 MB per query: lo cambia solo il superuser

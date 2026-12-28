@@ -115,4 +115,5 @@ INSERT INTO traps(trap_id, trap_type, status) VALUES
 INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES
 	('HT-01', 'credenziale', 'web-01:/documenti/accesso-db-backup.txt'),
 	('HT-02', 'credenziale', 'git-01:infra/deploy-pipeline'),
-	('HT-03', 'credenziale', 'ssh-01:/opt/backup/backup.conf');
+	('HT-03', 'credenziale', 'ssh-01:/opt/backup/backup.conf'),
+	('HT-04', 'credenziale', 'web-01:/documenti/accesso-server-backup.txt');

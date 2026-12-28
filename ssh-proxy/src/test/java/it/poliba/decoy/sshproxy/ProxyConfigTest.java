@@ -45,4 +45,15 @@ class ProxyConfigTest {
         assertThrows(IllegalArgumentException.class,
                 () -> ProxyConfig.fromEnv(Map.of("TARGET_HOST", "x", "TARGET_PORT", "70000")));
     }
+
+    @Test
+    void conservazioneDelleRegistrazioni() {
+        assertEquals(Duration.ZERO, ProxyConfig.fromEnv(Map.of("TARGET_HOST", "x")).recordingsRetention());
+        assertEquals(Duration.ofDays(90),
+                ProxyConfig.fromEnv(Map.of("TARGET_HOST", "x", "RECORDINGS_RETENTION", "P90D")).recordingsRetention());
+        assertThrows(IllegalArgumentException.class,
+                () -> ProxyConfig.fromEnv(Map.of("TARGET_HOST", "x", "RECORDINGS_RETENTION", "90 giorni")));
+        assertThrows(IllegalArgumentException.class,
+                () -> ProxyConfig.fromEnv(Map.of("TARGET_HOST", "x", "RECORDINGS_RETENTION", "-P1D")));
+    }
 }

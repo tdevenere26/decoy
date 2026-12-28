@@ -5,7 +5,7 @@ FROM debian:bookworm-slim
 # Pacchetti di un piccolo server reale. git serve all'utente deploy per il Gitea esca.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      openssh-server bash procps iproute2 curl ca-certificates less nano cron git \
+      openssh-server bash procps iproute2 curl ca-certificates less nano cron git nginx-light \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/sshd \
  && rm -f /etc/ssh/ssh_host_*
@@ -25,7 +25,14 @@ RUN install -d /usr/share/postgresql-common/pgdg \
 COPY sshd_config /etc/ssh/sshd_config
 COPY rootfs/ /
 COPY entrypoint.sh /usr/local/sbin/entrypoint.sh
-RUN chmod 0755 /usr/local/sbin/entrypoint.sh
+# RF26: job pianificati e un servizio web veri. nginx ascolta SOLO su 127.0.0.1 (conf.d/stato.conf): su
+# decoy-net sarebbe una porta dell'esca raggiungibile senza passare dal proxy che registra. cron ignora i
+# file che altri possono scrivere. La cartella dei crontab si può attraversare: con no-new-privileges il
+# programma "crontab" non ha il suo gruppo, e senza questo "crontab -l" darebbe un errore.
+RUN chmod 0755 /usr/local/sbin/entrypoint.sh \
+ && rm -f /etc/nginx/sites-enabled/default \
+ && chmod 0644 /etc/cron.d/* \
+ && chmod 1731 /var/spool/cron/crontabs
 
 EXPOSE 22
 ENTRYPOINT ["/usr/local/sbin/entrypoint.sh"]

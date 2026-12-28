@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prova del database eventi (passo 2 di Libera, con le correzioni del passo 8 di Teodora).
 #  1. lo schema si crea da zero, da solo, all'avvio di un PostgreSQL vuoto;
-#  2. ci sono le 4 trappole e i 3 honeytoken del catalogo, nessun valore segreto salvato;
+#  2. ci sono le 4 trappole e i 4 honeytoken del catalogo, nessun valore segreto salvato;
 #  3. i 4 esempi di schemas/examples entrano nel database;
 #  4. il database respinge trappole e honeytoken sconosciuti e trap_id troppo lunghi.
 # Il container non ha rete (--network none) e la cartella collector/db è montata in sola lettura.
@@ -54,7 +54,7 @@ else
 fi
 
 tokens=$(psql_db -c "SELECT string_agg(honeytoken_id || '@' || placed_in, ' ' ORDER BY honeytoken_id) FROM honeytokens WHERE value IS NULL")
-expected="HT-01@web-01:/documenti/accesso-db-backup.txt HT-02@git-01:infra/deploy-pipeline HT-03@ssh-01:/opt/backup/backup.conf"
+expected="HT-01@web-01:/documenti/accesso-db-backup.txt HT-02@git-01:infra/deploy-pipeline HT-03@ssh-01:/opt/backup/backup.conf HT-04@web-01:/documenti/accesso-server-backup.txt"
 if [ "$tokens" = "$expected" ]; then
   ok "catalogo honeytoken con le posizioni vere e nessun valore salvato"
 else

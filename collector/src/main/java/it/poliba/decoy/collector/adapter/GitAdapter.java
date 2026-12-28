@@ -20,8 +20,8 @@ import tools.jackson.databind.node.ObjectNode;
  *       {@code action = push} e {@code outcome = tentato}. L'esito NON si conosce: Gitea lo decide
  *       dopo, in una richiesta interna, e a git risponde 200 anche quando rifiuta il push;
  *   <li>le richieste git-upload-pack/receive-pack che seguono: nessun evento (stesso clone o push);
- *   <li>le richieste che Gitea fa a sé stesso da 127.0.0.1 (/api/internal/, GiteaHttpLib): nessun
- *       evento. Le stesse dalla rete sì: lo user-agent lo sceglie chi attacca;
+ *   <li>le richieste da 127.0.0.1: nessun evento. Sono di Gitea verso sé stesso e del runner della
+ *       pipeline (RF19), che stanno nello stesso container. Dalla rete quell'indirizzo non arriva;
  *   <li>login dal sito: 303 = riuscito ({@code login_success}), 200 = pagina con errore
  *       ({@code login_attempt});
  *   <li>401/403: {@code auth_denied}; 404: {@code recon_404}; il resto: {@code page_view}.
@@ -61,7 +61,7 @@ public class GitAdapter implements LogAdapter {
         String userAgent = m.group(9).isEmpty() ? null : m.group(9);
         String path = uri.contains("?") ? uri.substring(0, uri.indexOf('?')) : uri;
 
-        if (ip.equals("127.0.0.1") && (path.startsWith("/api/internal/") || "GiteaHttpLib".equals(userAgent))) {
+        if (ip.equals("127.0.0.1")) {
             return Optional.empty();
         }
 

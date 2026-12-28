@@ -60,12 +60,41 @@ public final class Comparison {
         }
 
         RunReport run = data.run();
+        problems.addAll(identityProblems(data));
         return new Verdict(chain.scenarioId(),
                 run == null ? null : run.runId(), data.ip(),
                 run == null ? null : run.start(), run == null ? null : run.end(),
                 problems.isEmpty() ? Verdict.PASSED : Verdict.FAILED, problems,
                 List.copyOf(expected), List.copyOf(observed), List.copyOf(missing), List.copyOf(extra),
                 run == null ? List.of() : run.steps(), data.eventsFromRunner(), alarms);
+    }
+
+    /**
+     * User-Agent e banner SSH impostati dalla catena devono comparire negli eventi (RF16, RF21). Solo
+     * negli eventi dall'indirizzo del runner: in un pivot il client è un programma dell'esca.
+     */
+    private static Set<String> identityProblems(Collected data) {
+        Set<String> problems = new TreeSet<>();
+        if (data.run() == null || data.run().client() == null) {
+            return problems;
+        }
+        String agent = data.run().client().userAgent();
+        String banner = data.run().client().sshBanner() == null ? null : "SSH-2.0-" + data.run().client().sshBanner();
+        for (Collected.Alarm alarm : data.alarms()) {
+            for (Collected.Event e : alarm.events()) {
+                if (!data.ip().equals(e.sourceIp())) {
+                    continue;
+                }
+                Collected.Fingerprint f = e.fingerprint();
+                if (agent != null && "web".equals(e.trapType()) && (f == null || !agent.equals(f.userAgent()))) {
+                    problems.add("User-Agent impostato «" + agent + "», rilevato «" + (f == null ? null : f.userAgent()) + "»");
+                }
+                if (banner != null && "ssh".equals(e.trapType()) && (f == null || !banner.equals(f.sshBanner()))) {
+                    problems.add("banner SSH impostato «" + banner + "», rilevato «" + (f == null ? null : f.sshBanner()) + "»");
+                }
+            }
+        }
+        return problems;
     }
 
     /** Ciò che toglie valore alla prova prima ancora di guardare gli allarmi. */

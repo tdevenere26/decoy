@@ -30,6 +30,33 @@
       "propertyNames": { "$ref": "#/$defs/var_name" },
       "additionalProperties": { "type": "string" }
     },
+    "client": {
+      "description": "Come si presenta l'attaccante (RF21). Il confronto controlla che questi valori compaiano negli eventi.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "user_agent": {
+          "description": "Intestazione User-Agent degli step HTTP.",
+          "type": "string",
+          "pattern": "^[ -~]{1,200}$"
+        },
+        "ssh_banner": {
+          "description": "Versione annunciata dal client SSH, senza il prefisso SSH-2.0-.",
+          "type": "string",
+          "pattern": "^[!-~][ -~]{0,199}$"
+        }
+      }
+    },
+    "interchangeable_steps": {
+      "description": "Gruppi di step consecutivi che si possono eseguire in un altro ordine senza cambiare l'attacco: li usano le varianti (RF29).",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": { "$ref": "#/$defs/step_id" }
+      }
+    },
     "steps": {
       "description": "Gli step, eseguiti in ordine. Ciascuno può estrarre valori per gli step successivi.",
       "type": "array",

@@ -19,7 +19,8 @@ export COMPOSE_PROJECT_NAME=decoy-hard
 export SSH_BACKEND_SUBNET=10.89.3.0/29 SSH_TRAP_BACKEND_IP=10.89.3.2   # diverse dal laboratorio
 export DECOY_USERS="admin:Prova-Hard-2026"
 export DB_SUPERUSER_PASSWORD=hard-super PANEL_DB_PASSWORD=hard-panel HT01_DB_PASSWORD=hard-ht01
-export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=hard-ht03-ssh
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=hard-ht03-ssh \
+       HT04_SSH_PASSWORD=hard-ht04-svc
 # Le esche e il proxy: sono i servizi che questa prova avvia e su cui fa le prove dal vivo.
 TRAPS=(ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary)
 DC="docker compose"
@@ -120,6 +121,33 @@ for s in web-panel git-trap; do
     || fail "$s ha ancora delle capability effettive"
 done
 ok "nell'esca SSH NoNewPrivs=1; pannello e Gitea non hanno capability effettive"
+# RS12: il processo principale di pannello, Gitea e database non è root. L'esca SSH è l'eccezione
+# dichiarata in tests/isolation/README.md: sshd deve poter diventare l'utente che fa login.
+for s in web-panel git-trap db-trap; do
+  uid=$($DC exec -T "$s" awk '/^Uid/ {print $3}' /proc/1/status | tr -d '[:space:]')
+  [[ "$uid" =~ ^[1-9][0-9]*$ ]] || fail "$s: il processo principale gira come root (uid '$uid')"
+done
+ok "pannello, Gitea e database esca girano come utenti non root"
+
+# RS12, visto dal computer: con quale utente dell'HOST girano i processi. Si può leggere solo su Linux; con
+# Docker Desktop i container stanno in una macchina virtuale e i loro processi sull'host non esistono.
+# REQUIRE_USERNS=1 (nella CI) pretende la rimappatura degli utenti: anche il root di sshd deve
+# essere un utente qualunque dell'host. Senza, l'esca SSH è il limite dichiarato nel README.
+if [[ "$(uname -s)" == Linux ]]; then
+  for s in "${TRAPS[@]}"; do
+    uid=$(awk '/^Uid/ {print $3}' "/proc/$(insp "$s" '{{.State.Pid}}')/status" 2>/dev/null || true)
+    [[ "$uid" =~ ^[0-9]+$ ]] || fail "prova non valida: utente dell'host di $s non letto"
+    if [[ "$uid" == 0 ]]; then
+      [[ "${REQUIRE_USERNS:-0}" != 1 && "$s" == ssh-trap ]] || fail "$s gira come root anche sull'host (RS12)"
+      echo "  [LIMITE] $s è root anche sull'host: serve userns-remap o Docker rootless (tests/isolation/README.md)"
+    elif [[ "${REQUIRE_USERNS:-0}" == 1 && "$uid" -lt 100000 ]]; then
+      fail "$s: uid $uid sull'host, gli utenti non sono rimappati"
+    fi
+  done
+  [[ "${REQUIRE_USERNS:-0}" != 1 ]] || ok "utenti rimappati: nessun processo delle esche è root sull'host, nemmeno sshd"
+elif [[ "${REQUIRE_USERNS:-0}" == 1 ]]; then
+  fail "REQUIRE_USERNS si può provare solo su Linux"
+fi
 
 echo "== 1b. Nessuna password o honeytoken nelle immagini"
 # Le password arrivano all'avvio (variabili d'ambiente), mai al momento della costruzione: nelle
@@ -127,7 +155,7 @@ echo "== 1b. Nessuna password o honeytoken nelle immagini"
 # nel file system di ogni immagine com'è stata costruita (docker export: tar non compresso) e
 # nella sua configurazione (variabili e cronologia della costruzione).
 SECRETS=("${DECOY_USERS#*:}" "$DB_SUPERUSER_PASSWORD" "$PANEL_DB_PASSWORD" "$HT01_DB_PASSWORD" \
-         "$GIT_DEPLOY_PASSWORD" "$HT02_CI_DB_PASSWORD" "$HT03_SSH_DB_PASSWORD")
+         "$GIT_DEPLOY_PASSWORD" "$HT02_CI_DB_PASSWORD" "$HT03_SSH_DB_PASSWORD" "$HT04_SSH_PASSWORD")
 while IFS= read -r line; do
   [[ "$line" =~ ^[A-Z0-9_]*PASSWORD[A-Z0-9_]*=(.+)$ ]] && SECRETS+=("${BASH_REMATCH[1]}")
   [[ "$line" =~ ^DECOY_USERS=(.+)$ ]] && for e in ${BASH_REMATCH[1]//,/ }; do SECRETS+=("${e#*:}"); done

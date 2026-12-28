@@ -121,6 +121,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # RS12: con la rimappatura il root di un container è un utente senza privilegi dell'host
+      - name: Docker con gli utenti rimappati
+        run: |
+          sudo mkdir -p /etc/docker
+          [ -s /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null
+          jq '. + {"userns-remap": "default"}' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"
+          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info -f '{{.SecurityOptions}}' | grep -q userns \
+            || { echo "::error::rimappatura degli utenti non attiva"; exit 1; }
       # Le immagini si costruiscono in un passo a sé, con il log completo (--progress plain): gli
       # script le costruirebbero con -q, che in caso di errore nasconde il messaggio vero.
       - name: Costruzione delle immagini
@@ -130,6 +140,7 @@ jobs:
         run: bash tests/hardening/check.sh
         env:
           SKIP_BUILD: 1
+          REQUIRE_USERNS: 1
 
   e2e:
     runs-on: ubuntu-24.04

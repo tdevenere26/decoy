@@ -23,7 +23,7 @@ if [[ ! -f .env && -z "${DECOY_USERS:-}" ]]; then
   export DECOY_USERS="isolation:test-only" DB_SUPERUSER_PASSWORD=iso-super \
          PANEL_DB_PASSWORD=iso-panel HT01_DB_PASSWORD=iso-ht01 \
          GIT_DEPLOY_PASSWORD=iso-git-deploy HT02_CI_DB_PASSWORD=iso-ht02-ci \
-         HT03_SSH_DB_PASSWORD=iso-ht03-ssh
+         HT03_SSH_DB_PASSWORD=iso-ht03-ssh HT04_SSH_PASSWORD=iso-ht04-svc
 fi
 # Anche la raccolta degli eventi (collettore, database eventi, Fluent Bit) deve partire davvero:
 # un servizio spento sembrerebbe "bloccato" senza dimostrare niente. Senza .env, valori di prova.

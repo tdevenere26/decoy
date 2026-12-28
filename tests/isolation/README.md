@@ -93,3 +93,23 @@ nel repository come prova, qualunque sia l'esito.
 - Eventi di Gitea: un clone con password sbagliata lascia due righe da collegare, una in
   `access.log` (indirizzo, stato 401, utente `-`) e una in `gitea.log` (utente, senza indirizzo).
   Il passo 8 dovrà unirle per tempo.
+
+## Utenti dei container (RS12)
+
+| Servizio | Processo principale |
+|---|---|
+| `web-panel`, `git-trap`, `db-trap`, `ssh-proxy`, `collector`, `events-db`, `api`, `dashboard`, `orchestrator`, `mgmt-canary` | utente non root |
+| `ssh-trap` | root **dentro il container**: `sshd` deve diventare l'utente che fa login. Capability ridotte a sette, `no-new-privileges`, limiti di CPU, RAM e processi |
+| `log-shipper` | root dentro il container, ma senza nessuna capability e con i log in sola lettura |
+
+RS12 chiede un utente non root **sull'host**. Dipende da come è installato Docker:
+
+- **Docker Desktop (Mac, Windows):** i container girano in una macchina virtuale; il root di un
+  container non è mai il root del computer.
+- **Linux:** serve la rimappatura degli utenti: `"userns-remap": "default"` in `/etc/docker/daemon.json`, poi
+  `sudo systemctl restart docker`. Le immagini e i volumi già presenti restano nella vecchia cartella e
+  vanno ricostruiti. È un'impostazione di Docker, non si può scrivere in `docker-compose.yml`.
+  **Provato in CI** (job `hardening`): con la rimappatura nessun processo delle esche è root sull'host,
+  nemmeno `sshd`, e login, limiti e ripristino funzionano.
+- **Linux senza rimappatura:** `tests/hardening/check.sh` lo segnala con `[LIMITE]`. Il root di `ssh-trap` è
+  uid 0 anche per l'host, limitato dalle misure della tabella.

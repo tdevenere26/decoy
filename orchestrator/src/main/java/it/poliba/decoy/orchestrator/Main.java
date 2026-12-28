@@ -3,6 +3,8 @@ package it.poliba.decoy.orchestrator;
 import it.poliba.decoy.orchestrator.chain.Chain;
 import it.poliba.decoy.orchestrator.chain.ChainLoader;
 import it.poliba.decoy.orchestrator.chain.InvalidChainException;
+import it.poliba.decoy.orchestrator.chain.Step;
+import it.poliba.decoy.orchestrator.chain.Variant;
 import it.poliba.decoy.orchestrator.compare.Collected;
 import it.poliba.decoy.orchestrator.compare.Comparison;
 import it.poliba.decoy.orchestrator.compare.Verdict;
@@ -24,7 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <pre>
  *   validate FILE...   controlla una o più catene, senza contattare nessuno
- *   run FILE           controlla la catena, la esegue e scrive su stdout i dati dell'esecuzione
+ *   run FILE [--variant N]
+ *                      controlla la catena, la esegue e scrive su stdout i dati dell'esecuzione;
+ *                      con --variant esegue la variante numero N ({@link Variant}, RF29)
  *   compare FILE       confronta gli allarmi attesi dalla catena con quelli rilevati, letti da
  *                      stdin ({@link Collected}), e scrive il report su stdout ({@link Verdict})
  * </pre>
@@ -59,12 +63,16 @@ public final class Main {
             return validate(Arrays.copyOfRange(args, 1, args.length));
         }
         if (args.length == 2 && args[0].equals("run")) {
-            return run(Path.of(args[1]));
+            return run(Path.of(args[1]), 0);
+        }
+        if (args.length == 4 && args[0].equals("run") && args[2].equals("--variant")
+                && args[3].matches("[1-9][0-9]{0,3}")) {
+            return run(Path.of(args[1]), Integer.parseInt(args[3]));
         }
         if (args.length == 2 && args[0].equals("compare")) {
             return compare(Path.of(args[1]));
         }
-        LOG.error("uso: validate FILE...  |  run FILE  |  compare FILE < dati.json");
+        LOG.error("uso: validate FILE...  |  run FILE [--variant N]  |  compare FILE < dati.json");
         return INVALID;
     }
 
@@ -86,13 +94,19 @@ public final class Main {
         return result;
     }
 
-    private static int run(Path file) {
+    /** @param number numero della variante, 0 = la catena com'è scritta */
+    private static int run(Path file, int number) {
         Chain chain = loadOrExplain(file);
         if (chain == null) {
             return INVALID;
         }
-        try (StepExecutors executors = new StepExecutors()) {
-            RunReport report = new ChainRunner(executors).run(chain);
+        Variant variant = number == 0 ? Variant.none(chain) : Variant.of(chain, number);
+        if (number > 0) {
+            LOG.info("variante {}: ordine {}, pause {}", number,
+                    variant.chain().steps().stream().map(Step::id).toList(), variant.pauses());
+        }
+        try (StepExecutors executors = new StepExecutors(variant.chain().client())) {
+            RunReport report = new ChainRunner(executors).run(variant);
             printJson(report);
             return RunReport.DONE.equals(report.result()) ? OK : STEP_FAILED;
         }

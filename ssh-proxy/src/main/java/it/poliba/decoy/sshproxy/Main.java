@@ -1,6 +1,7 @@
 package it.poliba.decoy.sshproxy;
 
 import java.nio.file.Files;
+import java.time.Clock;
 import java.util.concurrent.CountDownLatch;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.server.SshServer;
@@ -25,6 +26,8 @@ public final class Main {
         server.start();
         LOG.info("ssh-proxy in ascolto su {} -> {}:{}, registrazioni in {}",
                 server.getPort(), config.targetHost(), config.targetPort(), config.recordingsDir());
+
+        new RecordingRetention(config.recordingsDir(), config.recordingsRetention(), Clock.systemUTC()).start();
 
         CountDownLatch stop = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

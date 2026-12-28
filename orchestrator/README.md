@@ -12,6 +12,7 @@ cartelle montate e senza uscita verso Internet, e contatta solo i bersagli elenc
 ```bash
 docker compose --profile tools run --rm orchestrator validate /scenarios/A-web.yaml   # controlla, non contatta nessuno
 docker compose --profile tools run --rm -T orchestrator run /scenarios/A-web.yaml     # esegue
+docker compose --profile tools run --rm -T orchestrator run /scenarios/A-web.yaml --variant 1   # variante 1 (RF29)
 docker run --rm -i --network none decoy/orchestrator compare /scenarios/A-web.yaml < dati.json
 ```
 

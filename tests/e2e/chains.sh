@@ -15,6 +15,9 @@
 #
 # Uso:  bash tests/e2e/chains.sh [CATENA...]    (SKIP_BUILD=1 per non ricostruire le immagini)
 #       bash tests/e2e/chains.sh A-web benigna  solo quelle due; senza nomi, tutte
+#       bash tests/e2e/chains.sh D-pivot D-pivot D-pivot   la stessa tre volte di fila (RNF8)
+#       bash tests/e2e/chains.sh A-web@1 A-web@2  due varianti: ordine, pause e client diversi (RF29)
+#       OUT=cartella per non sovrascrivere i report di un'esecuzione precedente
 # Output in target/e2e/: CATENA.json (il report), CATENA.log (messaggi del confronto),
 #       stats.csv e summary.md. Il summary elenca le catene di QUESTA esecuzione.
 set -euo pipefail
@@ -22,7 +25,7 @@ set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
 
-OUT=target/e2e
+OUT=${OUT:-target/e2e}
 mkdir -p "$OUT"
 
 # Tutte le variabili di .env.example, qualunque siano, esportate: le vede anche
@@ -81,6 +84,8 @@ wait_traps() {
   wait_until web-panel 120 log_has web-panel "Started WebPanelApplication"
   wait_until git-trap 120 log_has git-trap "esca Git pronta"
   wait_until git-trap 60 dc exec -T git-trap curl -fs http://127.0.0.1:3000/api/healthz
+  # la pipeline parte da sola a ogni ricreazione dell'esca (RF19): il log archiviato dice che è finita
+  wait_until git-trap 60 dc exec -T git-trap sh -c 'ls /var/lib/gitea/actions_log/infra/deploy-pipeline/*/*.log.zst'
 }
 
 # --- database eventi -----------------------------------------------------------------------------
@@ -118,7 +123,8 @@ alarms_json() {
       'first_event_at', a.first_event_at, 'last_event_at', a.last_event_at,
       'eventi', (SELECT coalesce(json_agg(json_build_object(
           'event_id', e.event_id, 'timestamp', e.timestamp_, 'trap_type', e.trap_type,
-          'event_type', e.event_type, 'source_ip', e.source_ip, 'mitre_technique', e.mitre_technique)
+          'event_type', e.event_type, 'source_ip', e.source_ip, 'mitre_technique', e.mitre_technique,
+          'fingerprint', e.fingerprint)
           ORDER BY e.timestamp_), '[]') FROM events e WHERE e.alarm_id = a.alarm_id)
     ) ORDER BY a.created_at), '[]')
     FROM alarms a WHERE EXISTS (SELECT 1 FROM events e WHERE e.alarm_id = a.alarm_id AND e.timestamp_ >= '$1')"
@@ -126,21 +132,22 @@ alarms_json() {
 
 # --- una catena ----------------------------------------------------------------------------------
 
-# run_chain NOME: esegue, raccoglie, confronta. Restituisce il codice del confronto (0 = coincide).
+# run_chain NOME NUMERO_VARIANTE FILE_REPORT (0 = catena com'è scritta): esegue, raccoglie, confronta. Restituisce il codice del confronto (0 = coincide).
 # Si chiama dentro un "if", dove bash ignora "set -e": ogni passo indispensabile ha il suo "|| return".
 run_chain() {
-  local name="$1" start run_json alarms complete=true
+  local name="$1" number="$2" report="$3" start run_json alarms complete=true variant=()
+  [[ "$number" == 0 ]] || variant=(--variant "$number")
   # l'ora la dice il database, arrotondata al secondo: i log di Gitea non hanno i decimali
   start=$(events_sql "SELECT date_trunc('second', now())") || return 4
   # stdout è il JSON dell'esecuzione, i log vanno su stderr; il fallimento lo giudica il confronto
-  run_json=$(dc run --rm -T orchestrator run "/scenarios/$name.yaml") || true
+  run_json=$(dc run --rm -T orchestrator run "/scenarios/$name.yaml" ${variant[@]+"${variant[@]}"}) || true
   wait_events "$RUNNER_IP" "$start" || complete=false
   alarms=$(alarms_json "$start") || return 4
   # Il confronto non deve parlare con nessuno: niente rete.
   printf '{"run":%s,"ip":"%s","raccolta_completa":%s,"eventi_dal_runner":%s,"allarmi":%s}' \
       "${run_json:-null}" "$RUNNER_IP" "$complete" "$from_runner" "$alarms" \
     | docker run --rm -i --network none --read-only --cap-drop ALL decoy/orchestrator \
-        compare "/scenarios/$name.yaml" > "$OUT/$name.json" 2> "$OUT/$name.log"
+        compare "/scenarios/$name.yaml" > "$OUT/$report.json" 2> "$OUT/$report.log"
 }
 
 # --- prova ---------------------------------------------------------------------------------------
@@ -148,7 +155,8 @@ run_chain() {
 chains=()
 if [[ $# -gt 0 ]]; then
   for name in "$@"; do
-    [[ -f "scenarios/$name.yaml" ]] || { echo "ERRORE: scenarios/$name.yaml non esiste" >&2; exit 2; }
+    [[ "$name" =~ ^[^@]+(@[1-9][0-9]{0,3})?$ && -f "scenarios/${name%@*}.yaml" ]] \
+      || { echo "ERRORE: scenarios/${name%@*}.yaml non esiste o numero di variante sbagliato" >&2; exit 2; }
     chains+=("$name")
   done
 else
@@ -165,7 +173,10 @@ dc up -d "${SERVICES[@]}"
 wait_until collector 120 dc exec -T collector curl -fs http://127.0.0.1:8080/health
 wait_until ssh-proxy 60 log_has ssh-proxy "ssh-proxy in ascolto"
 wait_traps
-echo "ambiente pronto in $(( $(date +%s) - started )) s"
+ready=$(( $(date +%s) - started ))
+echo "ambiente pronto in $ready s"
+# RNF2: con le immagini già costruite l'ambiente deve partire in meno di 60 secondi
+[[ "$ready" -lt 60 ]] || echo "ATTENZIONE (RNF2): avvio in $ready s, obiettivo meno di 60"
 
 bash tests/e2e/sample-stats.sh "$COMPOSE_PROJECT_NAME" "$OUT/stats.csv" 2 &
 sampler_pid=$!
@@ -176,16 +187,22 @@ n=0
 for name in "${chains[@]}"; do
   n=$((n + 1))
   export RUNNER_IP="10.89.32.$((10 + n))"
+  chain="${name%@*}"; number=0
+  if [[ "$name" == *@* ]]; then number="${name#*@}"; fi
+  report="${name/@/-variante-}"
+  # la stessa catena più volte: un report per esecuzione
+  if [[ -e "$OUT/$report.log" && " ${done_names:-} " == *" $name "* ]]; then report="$report-$n"; fi
+  done_names="${done_names:-} $name"
   echo "=== $name (da $RUNNER_IP)"
-  : > "$OUT/$name.log"
-  if run_chain "$name"; then
+  : > "$OUT/$report.log"
+  if run_chain "$chain" "$number" "$report"; then
     echo "$name OK"
     results+=("| $name | $RUNNER_IP | OK | |")
   else
     code=$?
-    cat "$OUT/$name.log" >&2
+    cat "$OUT/$report.log" >&2
     echo "$name FALLITA (codice $code)"
-    problems=$(sed -n 's/^  - //p' "$OUT/$name.log" | tr '|' '/' | paste -s -d ';' -)
+    problems=$(sed -n 's/^  - //p' "$OUT/$report.log" | tr '|' '/' | paste -s -d ';' -)
     results+=("| $name | $RUNNER_IP | **FALLITA** (codice $code) | $problems |")
     failed=1
   fi
@@ -199,6 +216,8 @@ wait "$sampler_pid" 2>/dev/null || true   # niente messaggio "Terminated" nel lo
 sampler_pid=""
 
 {
+  echo "Avvio dell'ambiente: $ready s (RNF2: obiettivo meno di 60)"
+  echo
   echo "## Catene"
   echo "| catena | indirizzo | esito | problemi |"
   echo "|---|---|---|---|"

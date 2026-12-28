@@ -21,7 +21,7 @@ concurrency:
 jobs:
   chains:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40  # nove immagini, otto catene con raccolta e ripristino; un container bloccato non tiene occupato il runner per 6 ore
+    timeout-minutes: 55  # nove immagini, otto catene con raccolta e ripristino; un container bloccato non tiene occupato il runner per 6 ore
     steps:
       # Le action sono fissate a un commit preciso: un tag (v7) può essere spostato da chi lo
       # controlla, un hash no. Il commento dice a quale versione corrisponde.
@@ -50,6 +50,15 @@ jobs:
       - name: Catene end-to-end e confronto degli allarmi
         timeout-minutes: 25
         run: bash tests/e2e/chains.sh
+
+      # RNF8: la stessa catena tre volte di fila, stesso esito. RF29: varianti (ordine, pause, client e
+      # indirizzo diversi) rilevate dalle stesse regole; anche quella benigna, con zero allarmi.
+      - name: Ripetizioni e varianti
+        timeout-minutes: 15
+        run: bash tests/e2e/chains.sh D-pivot D-pivot D-pivot A-web@1 A-web@2 B-ssh@1 B-ssh@2 C-pipeline@1 benigna@1
+        env:
+          OUT: target/e2e/varianti
+          SKIP_BUILD: 1
 
       # Report delle catene, misure CPU/RAM e riepilogo, anche (soprattutto) quando qualcosa è fallito.
       - name: Pubblica report, misure e riepilogo

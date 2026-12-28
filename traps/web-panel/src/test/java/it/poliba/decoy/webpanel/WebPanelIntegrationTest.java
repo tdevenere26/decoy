@@ -45,6 +45,7 @@ class WebPanelIntegrationTest {
     static final String HT01_PW = "ht01-test-pw";
     static final String HT02_PW = "ht02-test-pw";
     static final String HT03_PW = "ht03-test-pw";
+    static final String HT04_PW = "ht04-test-pw";
 
     @Container
     static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
@@ -78,6 +79,7 @@ class WebPanelIntegrationTest {
         r.add("decoy.documents-dir", docs::toString);
         r.add("decoy.events-file", () -> tmp.resolve("log/events.jsonl").toString());
         r.add("decoy.ht01-password", () -> HT01_PW);
+        r.add("decoy.ht04-password", () -> HT04_PW);
         r.add("decoy.blocked-paths", () -> tmp.resolve("srv/riservato").toString());
     }
 
@@ -142,11 +144,54 @@ class WebPanelIntegrationTest {
         assertFalse(ev.contains("tentativo-sbagliato-123"), "la password non va negli eventi");
     }
 
+    /** Ultimo evento di login (riuscito o fallito). */
+    private String lastLoginEvent() throws Exception {
+        return events().stream().filter(e -> e.contains("\"web.login.")).reduce((a, b) -> b).orElseThrow();
+    }
+
     @Test
-    void loginIsNotInjectable() throws Exception {
-        // la vulnerabilità è SOLO nella ricerca: il login usa una query parametrizzata
-        assertEquals(200, login("admin' --", "x").statusCode());
-        assertEquals(302, get("/clienti").statusCode());
+    void loginInjectionInUsernameEntersWithoutPassword() throws Exception {
+        assertEquals(302, login("admin' --", "x").statusCode(), "la SQL injection nel login deve funzionare davvero");
+        assertEquals(200, get("/clienti").statusCode());
+        String ev = lastLoginEvent();
+        assertTrue(ev.contains("\"web.login.success\""), ev);
+        assertTrue(ev.contains("\"username\":\"admin' --\""), "nell'evento c'è il testo digitato: " + ev);
+        assertTrue(ev.contains("\"utente\":\"admin\""), ev);
+        assertFalse(ev.contains("password_injection"), ev);
+    }
+
+    @Test
+    void loginInjectionInPasswordIsFlaggedWithoutItsText() throws Exception {
+        assertEquals(302, login("admin", "zzq' OR '1'='1").statusCode());
+        String ev = lastLoginEvent();
+        assertTrue(ev.contains("\"password_injection\":true"), ev);
+        assertFalse(ev.contains("zzq"), "il testo della password non va negli eventi: " + ev);
+    }
+
+    @Test
+    void apostropheInRealCredentialsIsNotAnAttack() throws Exception {
+        HttpResponse<String> r = login("n.d'amico", "D'Amico26");
+        assertEquals(200, r.statusCode());
+        assertFalse(r.body().contains("PSQLException") || r.body().contains("syntax"), r.body());
+        String ev = lastLoginEvent();
+        assertTrue(ev.contains("\"web.login.failed\""), ev);
+        assertFalse(ev.contains("password_injection") || ev.contains("D'Amico26"), ev);
+    }
+
+    @Test
+    void stackedWritesThroughLoginAreBlocked() throws Exception {
+        login("x'; UPDATE utenti_pannello SET password = 'hacked'; --", "x");
+        login("x'; DELETE FROM utenti_pannello; --", "x");
+        assertEquals(302, login("admin", "Gestionale!2024").statusCode());
+    }
+
+    @Test
+    void panelPasswordsNeverReachTheDatabaseLog() throws Exception {
+        login("admin", "segreto-nel-log-1");
+        login("admin", "segreto-nel-log-2' errore");   // query sbagliata: PostgreSQL la scriverebbe nel log
+        String log = DB.getLogs() + DB.execInContainer("sh", "-c",
+                "cat \"$PGDATA\"/log/* 2>/dev/null; true").getStdout();
+        assertFalse(log.contains("segreto-nel-log"), "password digitata nel log del database");
     }
 
     @Test
@@ -246,6 +291,16 @@ class WebPanelIntegrationTest {
         String doc = get("/documenti/scarica?nome=" + enc(DocumentSeeder.HT01_FILE)).body();
         assertTrue(doc.contains(HT01_PW));
         assertTrue(doc.contains("db-prod.internal"));
+    }
+
+    @Test
+    void ht04DocumentWithSshAccountIsCreatedAtStartupAndListed() throws Exception {
+        loginAsAdmin();
+        assertTrue(get("/documenti").body().contains(DocumentSeeder.HT04_FILE));
+        String doc = get("/documenti/scarica?nome=" + enc(DocumentSeeder.HT04_FILE)).body();
+        assertTrue(doc.contains(HT04_PW), doc);
+        assertTrue(doc.contains("svc-backup"), doc);
+        assertTrue(doc.contains("srv-backup-01"), doc);
     }
 
     @Test

@@ -74,6 +74,18 @@ grep -q '10.250.0.9' <<<"$(curl -s -u "$DECOY_API_USER:$DECOY_API_PASSWORD" "$UR
   || fail "l'evento inserito non compare in /api/events"
 ok "/api/events restituisce l'evento salvato"
 
+echo "== 3b. Un evento nuovo arriva da solo entro 3 secondi (RF30, RNF1)"
+# il flusso resta aperto 4 secondi e l'evento entra nel database dopo 1: se compare, ci ha messo al massimo 3
+STREAM=$(mktemp)
+curl -sN --max-time 4 -u "$DECOY_API_USER:$DECOY_API_PASSWORD" "$URL/api/stream" > "$STREAM" & CURL_PID=$!
+sleep 1
+sql "INSERT INTO events(event_id, timestamp_, trap_id, trap_type, event_type, source_ip, details)
+     VALUES (gen_random_uuid(), now(), 'web-01', 'web', 'page_view', '10.250.0.10', '{}')" >/dev/null
+wait "$CURL_PID" || true   # 28 = tempo scaduto, è previsto
+grep -q '10.250.0.10' "$STREAM" || { rm -f "$STREAM"; fail "l'evento non è arrivato sul flusso entro 3 secondi"; }
+rm -f "$STREAM"
+ok "l'evento arriva sul flusso SSE entro 3 secondi, senza ricaricare la pagina"
+
 echo "== 4. L'API legge il database in sola lettura"
 [[ "$(as_api_ro 'SELECT count(*) FROM events')" =~ ^[0-9]+$ ]] || fail "api_ro non legge gli eventi"
 grep -q 'read-only transaction\|permission denied' <<<"$(as_api_ro "DELETE FROM events")" \

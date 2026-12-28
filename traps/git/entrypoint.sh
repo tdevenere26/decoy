@@ -91,9 +91,35 @@ if [ ! -f "$MARKER" ]; then
     git commit -qam "Sposto la password del DB nei secrets"
   git push -q --force "http://marco.r:$ADMIN_PW@127.0.0.1:3000/infra/deploy-pipeline.git" main
   cd / && rm -rf "$W"
+  # Gitea registra la pipeline del push in una coda, poco dopo: se si fermasse subito il Gitea temporaneo, a
+  # volte l'esecuzione andrebbe persa e la pipeline non partirebbe mai (RF19)
+  i=0
+  until curl -fs -u "marco.r:$ADMIN_PW" "$API/repos/infra/deploy-pipeline/actions/runs" | grep -q '"path":"verifica.yml'; do
+    i=$((i + 1)); [ "$i" -le 30 ] || { echo "ERRORE: la pipeline del push non è stata registrata" >&2; exit 1; }
+    sleep 1
+  done
   touch "$MARKER"
 fi
-unset ADMIN_PW
+
+# HT-02 anche come segreto della pipeline (RF7): è quello che il workflow usa oggi come
+# secrets.DB_DEPLOY_PASSWORD. Gitea non lo mostra a nessuno, nemmeno all'amministratore: si può solo
+# vedere che esiste. A ogni avvio, così segue il valore del .env.
+SECRETS=http://127.0.0.1:3000/api/v1/repos/infra/deploy-pipeline/actions/secrets
+curl -fs -o /dev/null -u "marco.r:$ADMIN_PW" -X PUT -H 'Content-Type: application/json' \
+  -d "{\"data\":\"$HT02_CI_DB_PASSWORD\"}" "$SECRETS/DB_DEPLOY_PASSWORD"
+curl -fs -u "marco.r:$ADMIN_PW" "$SECRETS" | grep -q DB_DEPLOY_PASSWORD \
+  || { echo "ERRORE: segreto della pipeline non salvato" >&2; exit 1; }
+echo "segreto della pipeline presente: DB_DEPLOY_PASSWORD"
+unset ADMIN_PW SECRETS
+
+# Runner della pipeline (RF19): si registra una volta sola, con un token usa e getta
+RUNNER_DIR=/var/lib/gitea/runner
+mkdir -p "$RUNNER_DIR"
+if [ ! -f "$RUNNER_DIR/.runner" ]; then
+  act_runner register --no-interactive --config /etc/act_runner.yml --instance http://127.0.0.1:3000 \
+    --name runner-interno --token "$($G actions generate-runner-token)" >/dev/null 2>&1 \
+    || { echo "ERRORE: runner della pipeline non registrato" >&2; exit 1; }
+fi
 
 kill -TERM "$TMP_PID"; wait "$TMP_PID" 2>/dev/null || true
 G=$G_REAL
@@ -107,6 +133,11 @@ rm -rf "$BOOT"
 touch /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 chmod 0644 /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 echo "esca Git pronta: infra/deploy-pipeline"
+
+# il runner parte quando il Gitea vero risponde; come Gitea, senza password nell'ambiente
+env -u GIT_DEPLOY_PASSWORD -u HT02_CI_DB_PASSWORD -u GITEA__security__SECRET_KEY sh -c '
+  until curl -fs -o /dev/null http://127.0.0.1:3000/api/healthz; do sleep 1; done
+  exec act_runner --config /etc/act_runner.yml daemon' &
 
 exec env -u GIT_DEPLOY_PASSWORD -u HT02_CI_DB_PASSWORD -u GITEA__security__SECRET_KEY \
   /usr/bin/dumb-init -- $G web
