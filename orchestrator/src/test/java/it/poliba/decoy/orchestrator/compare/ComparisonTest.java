@@ -42,6 +42,23 @@ class ComparisonTest {
         assertTrue(v.problems().contains(problem), () -> "atteso «" + problem + "», trovati " + v.problems());
     }
 
+    /** Una catena che imposta il client (RF21), con un solo evento rilevato. */
+    private static Verdict withClient(String trap, String agent, String banner) {
+        RunReport run = new RunReport("prova", "r", "a", "b", RunReport.DONE, null, List.of(),
+                new RunReport.ClientIdentity("sqlmap/1.8", "libssh_0.10.6"));
+        Collected.Event e = new Collected.Event("e", null, trap, "x", IP, "T1078", new Collected.Fingerprint(agent, banner));
+        return Comparison.of(chain(new ExpectedAlert("T1078", trap)), new Collected(run, IP, true, 1,
+                List.of(new Collected.Alarm("a", IP, "x", null, null, List.of(e)))));
+    }
+
+    @Test
+    void userAgentEBannerImpostatiDevonoComparireNegliEventi() {
+        assertEquals(Verdict.PASSED, withClient("web", "sqlmap/1.8", null).result());
+        assertEquals(Verdict.PASSED, withClient("ssh", null, "SSH-2.0-libssh_0.10.6").result());
+        assertRed(withClient("web", "curl/8", null), "User-Agent impostato «sqlmap/1.8», rilevato «curl/8»");
+        assertRed(withClient("ssh", null, null), "banner SSH impostato «SSH-2.0-libssh_0.10.6», rilevato «null»");
+    }
+
     @Test
     void coppieUgualiEUnAllarmeDalRunner() {
         Verdict v = Comparison.of(chain(LOGIN, FILE), collected(alarm(IP, FILE, LOGIN, LOGIN)));

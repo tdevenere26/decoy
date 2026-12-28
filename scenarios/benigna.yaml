@@ -10,6 +10,10 @@ vars:
   web_user: l.caputo
   web_password: Primavera26
 
+# RF29: anche il traffico legittimo ha le sue varianti, e nemmeno quelle devono aprire allarmi.
+interchangeable_steps:
+  - [cerca-cliente, elenco-documenti]
+
 steps:
   - id: login
     type: http

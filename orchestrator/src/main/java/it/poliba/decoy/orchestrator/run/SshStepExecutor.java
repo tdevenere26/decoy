@@ -19,6 +19,7 @@ import org.apache.sshd.client.config.hosts.HostConfigEntryResolver;
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier;
 import org.apache.sshd.client.session.ClientSession;
 import org.apache.sshd.common.keyprovider.KeyIdentityProvider;
+import org.apache.sshd.core.CoreModuleProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,7 +35,15 @@ final class SshStepExecutor implements AutoCloseable {
     private final SshClient client;
 
     SshStepExecutor() {
+        this(null);
+    }
+
+    /** @param banner versione annunciata al server, senza "SSH-2.0-"; null = quella della libreria */
+    SshStepExecutor(String banner) {
         client = SshClient.setUpDefaultClient();
+        if (banner != null) {
+            CoreModuleProperties.CLIENT_IDENTIFICATION.set(client, banner);
+        }
         // Si accetta qualsiasi chiave del server: il runner è l'ATTACCANTE e parla solo con bersagli
         // di laboratorio su una rete interna (allowed_targets). Le esche rigenerano le chiavi a ogni
         // reset, quindi un controllo "known_hosts" fallirebbe a ogni catena senza proteggere nulla.

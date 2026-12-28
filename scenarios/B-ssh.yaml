@@ -12,6 +12,14 @@ vars:
   ssh_user: admin
   ssh_password: "Estate2024!"
 
+# RF21: il client si annuncia come libssh, usata da molti programmi automatici.
+client:
+  ssh_banner: libssh_0.10.6
+
+# RF29: nelle varianti questi due step si scambiano.
+interchangeable_steps:
+  - [ricognizione, leggi-cronologia]
+
 steps:
   # 1. Login e prime domande di ogni intruso: chi sono, dove sono, chi altro c'è.
   - id: ricognizione
