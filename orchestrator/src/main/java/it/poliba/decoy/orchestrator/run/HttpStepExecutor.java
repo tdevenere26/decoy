@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,9 +44,11 @@ final class HttpStepExecutor {
 
     String execute(Step.Http step, Map<String, String> values) throws StepFailedException {
         Target t = Target.parse(step.target());
-        String url = "http://" + t.host() + ":" + t.port() + Template.render(step.path(), values)
+        String base = "http://" + t.host() + ":" + t.port();
+        // nel percorso un valore è un segmento: "/", "?" o spazi al suo interno vanno codificati
+        String url = base + Template.render(step.path(), values, Template::encodePathSegment)
                 + queryString(step.query(), values);
-        LOG.info("[{}] {} {}", step.id(), step.method(), url);
+        LOG.info("[{}] {} {}", step.id(), step.method(), base + step.path() + readableQuery(step.query()));
 
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url));
         if (step.method().equals("POST")) {
@@ -96,6 +99,12 @@ final class HttpStepExecutor {
         if (body != null) {
             body.cancel();
         }
+    }
+
+    /** La query come è scritta nella catena, con ${nome} al posto dei valori: per i log. */
+    private static String readableQuery(Map<String, String> query) {
+        return query.isEmpty() ? "" : query.entrySet().stream()
+                .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.joining("&", "?", ""));
     }
 
     private static String queryString(Map<String, String> query, Map<String, String> values) {

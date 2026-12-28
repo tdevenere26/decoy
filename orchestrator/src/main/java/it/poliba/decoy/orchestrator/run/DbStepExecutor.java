@@ -28,7 +28,9 @@ final class DbStepExecutor {
         String user = Template.render(step.user(), values);
         String query = Template.render(step.query(), values);
         String url = "jdbc:postgresql://" + t.host() + ":" + t.port() + "/" + step.database();
-        LOG.info("[{}] {}@{}:{}/{} $ {}", step.id(), user, t.host(), t.port(), step.database(), snippet(query));
+        // il testo della catena, con ${nome} al posto dei valori
+        LOG.info("[{}] {}@{}:{}/{} $ {}", step.id(), step.user(), t.host(), t.port(), step.database(),
+                snippet(step.query()));
 
         Properties props = new Properties();
         props.setProperty("user", user);

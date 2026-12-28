@@ -1,12 +1,14 @@
 package it.poliba.decoy.orchestrator.run;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import it.poliba.decoy.orchestrator.LogCapture;
 import it.poliba.decoy.orchestrator.chain.Step;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -106,6 +108,9 @@ class HttpStepExecutorTest {
                 reply(ex, 200, "x".repeat(Integer.parseInt(ex.getRequestURI().getQuery().replace("n=", "")))));
 
 
+        // Il percorso così come è arrivato, senza decodificarlo.
+        server.createContext("/eco/", ex -> reply(ex, 200, ex.getRequestURI().toString()));
+
         serverThreads = Executors.newCachedThreadPool();
         server.setExecutor(serverThreads); // un esercizio lento non blocca gli altri
         server.start();
@@ -200,6 +205,25 @@ class HttpStepExecutorTest {
                 () -> executor.execute(get("/grande", Map.of("n", "1048577")), Map.of()));
 
         assertEquals("HTTP non riuscito: corpo della risposta oltre 1048576 byte", ex.getMessage());
+    }
+
+    @Test
+    void leVariabiliNelPercorsoSonoCodificate() throws Exception {
+        String body = executor.execute(get("/eco/${nome}/fine", Map.of()), Map.of("nome", "a b/è?c=1#d%"));
+
+        assertEquals("/eco/a%20b%2F%C3%A8%3Fc%3D1%23d%25/fine", body);
+    }
+
+    @Test
+    void neiLogRestanoINomiDelleVariabiliNonIValori() throws Exception {
+        try (LogCapture log = new LogCapture()) {
+            executor.execute(get("/eco/${nome}", Map.of("q", "${segreto}")),
+                    Map.of("nome", "percorso-riservato", "segreto", "Valore-1"));
+
+            assertTrue(log.text().contains("/eco/${nome}?q=${segreto}"), log.text());
+            assertFalse(log.text().contains("percorso-riservato"), log.text());
+            assertFalse(log.text().contains("Valore-1"), log.text());
+        }
     }
 
     private Step.Http get(String path, Map<String, String> query) {
