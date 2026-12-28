@@ -45,6 +45,8 @@ steps:
 
 expected:
   alerts:
+    - technique: T1078
+      trap: web
     - technique: T1190
       trap: web
     - technique: T1083
