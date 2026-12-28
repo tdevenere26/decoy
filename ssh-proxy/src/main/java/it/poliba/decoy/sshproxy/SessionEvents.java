@@ -26,7 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>{@code ssh.auth.failed} / {@code ssh.auth.success}: tentativo di login, con lo username;
  *   <li>{@code ssh.session.open} / {@code ssh.session.close}: shell o comando, con il nome della
- *       registrazione .cast e, alla chiusura, il codice d'uscita.
+ *       registrazione .cast e, alla chiusura, il codice d'uscita;
+ *   <li>{@code ssh.input} / {@code ssh.output} (RF31): durante la sessione, ogni riga digitata e
+ *       l'output dell'esca, con un numero progressivo; li prepara {@link LiveTranscript}.
  * </ul>
  * Tutti gli eventi della stessa connessione hanno lo stesso {@code conn}. La password non viene
  * mai scritta. Jackson scrive i caratteri di controllo come \n, \u001b...: uno username o un
@@ -70,6 +72,19 @@ final class SessionEvents {
         d.put("recording", recording.getFileName().toString());
         d.put("exit", exitStatus);
         write("ssh.session.close", s, s.getUsername(), d);
+    }
+
+    /**
+     * Una riga digitata o un pezzo di output (RF31). Il testo NON è tagliato a {@link #MAX_CHARS}:
+     * la lunghezza la limita già {@link LiveTranscript#CHUNK}.
+     */
+    void stream(ServerSession s, Path recording, String stream, long seq, String text) {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("recording", recording.getFileName().toString());
+        d.put("stream", stream);
+        d.put("seq", seq);
+        d.put("text", text);
+        write("ssh." + stream, s, s.getUsername(), d);
     }
 
     /** Identificativo casuale della connessione, uguale per tutti i suoi eventi. */

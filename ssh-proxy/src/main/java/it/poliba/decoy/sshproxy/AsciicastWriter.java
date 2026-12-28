@@ -37,12 +37,14 @@ final class AsciicastWriter implements Closeable {
     private final Utf8StreamDecoder inputDecoder = new Utf8StreamDecoder();
     private final Utf8StreamDecoder outputDecoder = new Utf8StreamDecoder();
     private final Utf8StreamDecoder errorDecoder = new Utf8StreamDecoder();
+    private final LiveTranscript live;
 
-    private AsciicastWriter(Path file, BufferedWriter out, LongSupplier nanoClock) {
+    private AsciicastWriter(Path file, BufferedWriter out, LongSupplier nanoClock, LiveTranscript live) {
         this.file = file;
         this.out = out;
         this.nanoClock = nanoClock;
         this.startNanos = nanoClock.getAsLong();
+        this.live = live;
     }
 
     /**
@@ -53,12 +55,21 @@ final class AsciicastWriter implements Closeable {
      */
     static AsciicastWriter create(Path dir, SessionMetadata meta, LongSupplier nanoClock)
             throws IOException {
+        return create(dir, meta, nanoClock, null);
+    }
+
+    /**
+     * Come {@link #create(Path, SessionMetadata, LongSupplier)}, e in più passa il testo decodificato
+     * di input e output alla trascrizione dal vivo (RF31), se non è null.
+     */
+    static AsciicastWriter create(Path dir, SessionMetadata meta, LongSupplier nanoClock,
+            LiveTranscript live) throws IOException {
         Path file = dir.resolve(meta.sessionId() + ".cast");
         BufferedWriter out =
                 Files.newBufferedWriter(
                         file, StandardCharsets.UTF_8,
                         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-        AsciicastWriter w = new AsciicastWriter(file, out, nanoClock);
+        AsciicastWriter w = new AsciicastWriter(file, out, nanoClock, live);
         try {
             w.writeLine(header(meta));
         } catch (IOException | RuntimeException e) {
@@ -92,7 +103,11 @@ final class AsciicastWriter implements Closeable {
     }
 
     synchronized void output(byte[] buf, int off, int len) throws IOException {
-        event("o", outputDecoder.decode(buf, off, len));
+        String text = outputDecoder.decode(buf, off, len);
+        if (live != null) {
+            live.output(text);
+        }
+        event("o", text);
     }
 
     /**
@@ -100,11 +115,19 @@ final class AsciicastWriter implements Closeable {
      * un suo decoder: i suoi byte non devono mescolarsi con un carattere spezzato di stdout.
      */
     synchronized void error(byte[] buf, int off, int len) throws IOException {
-        event("o", errorDecoder.decode(buf, off, len));
+        String text = errorDecoder.decode(buf, off, len);
+        if (live != null) {
+            live.output(text);
+        }
+        event("o", text);
     }
 
     synchronized void input(byte[] buf, int off, int len) throws IOException {
-        event("i", inputDecoder.decode(buf, off, len));
+        String text = inputDecoder.decode(buf, off, len);
+        if (live != null) {
+            live.input(text);
+        }
+        event("i", text);
     }
 
     synchronized void resize(int cols, int rows) throws IOException {

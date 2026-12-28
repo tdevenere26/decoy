@@ -89,6 +89,24 @@ class SshAdapterTest {
     }
 
     @Test
+    void rigaDigitataEOutputDiventanoSshCommand() {
+        String base = "{\"ts\":\"2026-12-28T10:00:01Z\",\"type\":\"ssh.%s\",\"conn\":\"ssh-9\","
+                + "\"src_ip\":\"10.89.2.5\",\"client_version\":\"SSH-2.0-OpenSSH_9.6\",\"username\":\"admin\","
+                + "\"details\":{\"recording\":\"r.cast\",\"stream\":\"%s\",\"seq\":%d,\"text\":\"%s\"}}";
+        ObjectNode in = adapter.translate(base.formatted("input", "input", 2, "cat /opt/backup/backup.conf")).orElseThrow();
+        ObjectNode out = adapter.translate(base.formatted("output", "output", 3, "DB_HOST=db-prod.internal\\r\\n")).orElseThrow();
+        assertEquals("ssh_command", in.get("event_type").asString());
+        assertEquals("ssh_command", out.get("event_type").asString());
+        assertEquals("ssh-9", in.get("session_id").asString());
+        assertEquals("input", in.get("payload").get("stream").asString());
+        assertEquals("cat /opt/backup/backup.conf", in.get("payload").get("text").asString());
+        assertEquals(2, in.get("payload").get("seq").asInt());
+        assertEquals("output", out.get("payload").get("stream").asString());
+        assertEquals("DB_HOST=db-prod.internal\r\n", out.get("payload").get("text").asString());
+        assertEquals("admin", out.get("payload").get("username").asString());
+    }
+
+    @Test
     void tipoSconosciutoRespinto() {
         assertThrows(BadLineException.class, () -> adapter.translate(
                 "{\"ts\":\"2026-12-23T10:00:00Z\",\"type\":\"ssh.altro\",\"conn\":\"ssh-1\",\"src_ip\":\"10.0.0.1\",\"details\":{}}"));

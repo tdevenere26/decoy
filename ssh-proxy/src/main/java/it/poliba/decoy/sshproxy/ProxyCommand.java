@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import org.apache.sshd.client.channel.ClientChannelEvent;
 import org.apache.sshd.client.channel.PtyCapableChannelSession;
 import org.apache.sshd.client.session.ClientSession;
@@ -47,6 +49,9 @@ final class ProxyCommand implements Command {
     private static final int NO_EXIT_STATUS = 255;
     /** Tempo massimo per consegnare gli ultimi byte all'attaccante dopo la fine sull'esca. */
     private static final Duration DRAIN = Duration.ofSeconds(5);
+    /** Un solo thread per tutte le sessioni: ogni mezzo secondo invia l'output raccolto (RF31). */
+    private static final ScheduledExecutorService LIVE_TIMER =
+            Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("live-flush").factory());
 
     private final Path recordingsDir;
     private final Duration timeout;
@@ -59,6 +64,7 @@ final class ProxyCommand implements Command {
     private ExitCallback exitCallback;
     private volatile PtyCapableChannelSession targetChannel;
     private volatile AsciicastWriter recorder;
+    private volatile LiveTranscript live;
     private volatile boolean destroyed;
 
     ProxyCommand(Path recordingsDir, Duration timeout, String command, SessionEvents events) {
@@ -96,11 +102,15 @@ final class ProxyCommand implements Command {
         int rows = positiveOr(vars.get(Environment.ENV_LINES), 24);
         String term = blankToNull(vars.get(Environment.ENV_TERM));
         try {
+            UUID sessionId = UUID.randomUUID();
+            Path recording = recordingsDir.resolve(sessionId + ".cast");
+            live = new LiveTranscript(
+                    (stream, seq, text) -> events.stream(session, recording, stream, seq, text), LIVE_TIMER);
             recorder = AsciicastWriter.create(recordingsDir,
-                    new SessionMetadata(UUID.randomUUID(), session.getUsername(),
+                    new SessionMetadata(sessionId, session.getUsername(),
                             hostOf(session.getClientAddress()), Instant.now().getEpochSecond(),
                             cols, rows, term, command),
-                    System::nanoTime);
+                    System::nanoTime, live);
             events.sessionOpened(session, recorder.file(), command, pty);
 
             PtyCapableChannelSession ch = command == null
@@ -139,11 +149,13 @@ final class ProxyCommand implements Command {
             Integer status = ch.getExitStatus();
             LOG.info("sessione-chiusa file={} exit={}", recorder.file().getFileName(), status);
             int exit = status == null ? NO_EXIT_STATUS : status;
+            closeLive(); // gli ultimi input/output arrivano prima della chiusura
             events.sessionClosed(session, recorder.file(), exit);
             finish(exit);
         } catch (IOException | RuntimeException e) {
             LOG.warn("errore-sessione: {}", e.toString());
             if (recorder != null) {
+                closeLive();
                 events.sessionClosed(session, recorder.file(), NO_EXIT_STATUS);
             }
             finish(NO_EXIT_STATUS);
@@ -223,7 +235,15 @@ final class ProxyCommand implements Command {
         closeRecorder();
     }
 
+    private void closeLive() {
+        LiveTranscript l = live;
+        if (l != null) {
+            l.close();
+        }
+    }
+
     private void closeRecorder() {
+        closeLive();
         AsciicastWriter r = recorder;
         if (r != null) {
             try {

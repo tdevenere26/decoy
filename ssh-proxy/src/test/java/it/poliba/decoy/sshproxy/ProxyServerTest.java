@@ -372,6 +372,53 @@ class ProxyServerTest {
         assertEquals(1, Files.readAllLines(logs.resolve("events.jsonl")).size());
     }
 
+    @Test
+    void comandiEOutputArrivanoDalVivoELaPasswordRestaNascosta() throws Exception {
+        try (ClientSession s = login(FakeTarget.PASSWORD);
+                ChannelShell ch = s.createShellChannel()) {
+            ch.setUsePty(false);
+            java.io.PipedOutputStream keys = new java.io.PipedOutputStream();
+            ch.setIn(new java.io.PipedInputStream(keys));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ch.setOut(out);
+            ch.open().verify(T);
+            keys.write("echo prova\n".getBytes(StandardCharsets.UTF_8));
+            keys.flush();
+            // a sessione ancora aperta ci sono già il comando e il suo output
+            List<JsonNode> live = events(4);
+            assertEquals(List.of("ssh.auth.success", "ssh.session.open", "ssh.input", "ssh.output"),
+                    types(live), live.toString());
+            assertEquals("echo prova", live.get(2).get("details").get("text").asString());
+            assertEquals("> echo prova\n", live.get(3).get("details").get("text").asString());
+
+            keys.write("sudo\n".getBytes(StandardCharsets.UTF_8));
+            keys.flush();
+            for (int i = 0; i < 50 && !out.toString(StandardCharsets.UTF_8).contains("password for"); i++) {
+                Thread.sleep(100);
+            }
+            keys.write("Segreta-123\nexit\n".getBytes(StandardCharsets.UTF_8));
+            keys.flush();
+            ch.waitFor(EnumSet.of(ClientChannelEvent.CLOSED), T);
+        }
+        List<JsonNode> ev = events(9);
+        assertEquals("ssh.session.close", ev.get(ev.size() - 1).get("type").asString(), ev.toString());
+        List<String> inputs = ev.stream().filter(e -> e.get("type").asString().equals("ssh.input"))
+                .map(e -> e.get("details").get("text").asString()).toList();
+        assertEquals(List.of("echo prova", "sudo", LiveTranscript.MASK, "exit"), inputs);
+        String outputs = ev.stream().filter(e -> e.get("type").asString().equals("ssh.output"))
+                .map(e -> e.get("details").get("text").asString()).reduce("", String::concat);
+        assertEquals("> echo prova\n[sudo] password for admin: \nSorry, try again.\n", outputs);
+        assertFalse(Files.readString(logs.resolve("events.jsonl")).contains("Segreta-123"));
+        long last = 0;
+        String cast = onlyCastFile().getFileName().toString();
+        for (JsonNode e : ev.subList(2, ev.size() - 1)) {
+            long seq = e.get("details").get("seq").asLong();
+            assertTrue(seq > last, ev.toString());
+            last = seq;
+            assertEquals(cast, e.get("details").get("recording").asString());
+        }
+    }
+
     private Path onlyCastFile() throws Exception {
         onlyCast();
         return casts().get(0);
