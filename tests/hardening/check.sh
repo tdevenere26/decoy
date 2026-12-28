@@ -19,7 +19,8 @@ export COMPOSE_PROJECT_NAME=decoy-hard
 export SSH_BACKEND_SUBNET=10.89.3.0/29 SSH_TRAP_BACKEND_IP=10.89.3.2   # diverse dal laboratorio
 export DECOY_USERS="admin:Prova-Hard-2026"
 export DB_SUPERUSER_PASSWORD=hard-super PANEL_DB_PASSWORD=hard-panel HT01_DB_PASSWORD=hard-ht01
-export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=hard-ht03-ssh
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=hard-ht03-ssh \
+       HT04_SSH_PASSWORD=hard-ht04-svc
 # Le esche e il proxy: sono i servizi che questa prova avvia e su cui fa le prove dal vivo.
 TRAPS=(ssh-trap ssh-proxy db-trap web-panel git-trap mgmt-canary)
 DC="docker compose"
@@ -127,7 +128,7 @@ echo "== 1b. Nessuna password o honeytoken nelle immagini"
 # nel file system di ogni immagine com'è stata costruita (docker export: tar non compresso) e
 # nella sua configurazione (variabili e cronologia della costruzione).
 SECRETS=("${DECOY_USERS#*:}" "$DB_SUPERUSER_PASSWORD" "$PANEL_DB_PASSWORD" "$HT01_DB_PASSWORD" \
-         "$GIT_DEPLOY_PASSWORD" "$HT02_CI_DB_PASSWORD" "$HT03_SSH_DB_PASSWORD")
+         "$GIT_DEPLOY_PASSWORD" "$HT02_CI_DB_PASSWORD" "$HT03_SSH_DB_PASSWORD" "$HT04_SSH_PASSWORD")
 while IFS= read -r line; do
   [[ "$line" =~ ^[A-Z0-9_]*PASSWORD[A-Z0-9_]*=(.+)$ ]] && SECRETS+=("${BASH_REMATCH[1]}")
   [[ "$line" =~ ^DECOY_USERS=(.+)$ ]] && for e in ${BASH_REMATCH[1]//,/ }; do SECRETS+=("${e#*:}"); done

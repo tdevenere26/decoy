@@ -45,6 +45,7 @@ class WebPanelIntegrationTest {
     static final String HT01_PW = "ht01-test-pw";
     static final String HT02_PW = "ht02-test-pw";
     static final String HT03_PW = "ht03-test-pw";
+    static final String HT04_PW = "ht04-test-pw";
 
     @Container
     static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
@@ -78,6 +79,7 @@ class WebPanelIntegrationTest {
         r.add("decoy.documents-dir", docs::toString);
         r.add("decoy.events-file", () -> tmp.resolve("log/events.jsonl").toString());
         r.add("decoy.ht01-password", () -> HT01_PW);
+        r.add("decoy.ht04-password", () -> HT04_PW);
         r.add("decoy.blocked-paths", () -> tmp.resolve("srv/riservato").toString());
     }
 
@@ -246,6 +248,16 @@ class WebPanelIntegrationTest {
         String doc = get("/documenti/scarica?nome=" + enc(DocumentSeeder.HT01_FILE)).body();
         assertTrue(doc.contains(HT01_PW));
         assertTrue(doc.contains("db-prod.internal"));
+    }
+
+    @Test
+    void ht04DocumentWithSshAccountIsCreatedAtStartupAndListed() throws Exception {
+        loginAsAdmin();
+        assertTrue(get("/documenti").body().contains(DocumentSeeder.HT04_FILE));
+        String doc = get("/documenti/scarica?nome=" + enc(DocumentSeeder.HT04_FILE)).body();
+        assertTrue(doc.contains(HT04_PW), doc);
+        assertTrue(doc.contains("svc-backup"), doc);
+        assertTrue(doc.contains("srv-backup-01"), doc);
     }
 
     @Test
