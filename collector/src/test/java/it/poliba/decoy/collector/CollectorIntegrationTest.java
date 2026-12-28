@@ -331,4 +331,15 @@ class CollectorIntegrationTest {
         System.out.printf("MISURA raccolta: 10000 righe in %.1f s, %.0f al secondo%n", s, 10_000 / s);
         assertTrue(10_000 / s >= 50);
     }
+
+    @Autowired SchemaUpgrade upgrade;
+
+    @Test
+    void unDatabaseCreatoPrimaDiHt04RiceveLaRigaNelCatalogo() {
+        db.sql("DELETE FROM honeytokens WHERE honeytoken_id = 'HT-04'").update();
+        upgrade.run(null);
+        upgrade.run(null); // ripetibile
+        assertEquals("web-01:/documenti/accesso-server-backup.txt", db.sql(
+                "SELECT placed_in FROM honeytokens WHERE honeytoken_id = 'HT-04'").query(String.class).single());
+    }
 }

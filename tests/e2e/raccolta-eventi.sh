@@ -118,6 +118,23 @@ wrong=$(events_sql "SELECT count(*) FROM events WHERE trap_type <> split_part(tr
 [[ "$wrong" == 0 ]] || fail "$wrong eventi con trap_type diverso dalla trappola"
 ok "ogni evento ha il tipo della sua trappola"
 
+echo "== 2b. Tempo dall'esca al database (RNF1)"
+# il più veloce di tre tentativi: conta il percorso, non un rallentamento passeggero della macchina.
+# Dal database alla dashboard passa al massimo un altro secondo (dashboard.sh, punto 3b)
+best=99
+for n in 1 2 3; do
+  attacker "curl -s -o /dev/null http://intranet.local/tempo-$n-$$" >/dev/null 2>&1
+  for _ in $(seq 1 50); do
+    t=$(events_sql "SELECT round(extract(epoch FROM clock_timestamp() - timestamp_), 1) FROM events WHERE details::text LIKE '%/tempo-$n-$$%' LIMIT 1")
+    [[ -n "$t" ]] && break
+    sleep 0.2
+  done
+  [[ -n "$t" ]] || fail "evento della misura $n non arrivato"
+  if awk "BEGIN {exit !($t < $best)}"; then best=$t; fi
+done
+awk "BEGIN {exit !($best <= 2)}" || fail "dall'esca al database $best s: con l'ultimo secondo si superano i 3 (RNF1)"
+ok "dall'esca al database in $best s"
+
 echo "== 3. Nessuna riga respinta"
 rej=$($DC logs collector 2>&1 | grep -c 'respinta' || true)
 [[ "$rej" == 0 ]] || { $DC logs collector 2>&1 | grep respinta | head -5; fail "$rej righe respinte dal collettore"; }
