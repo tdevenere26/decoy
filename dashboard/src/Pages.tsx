@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { usePolling } from './api'
-import { day, techniqueName, time, trapName, type DecoyEvent, type Stat, type Token, type Trap } from './domain'
+import { byTrap, day, techniqueName, time, trapName, type DecoyEvent, type Stat, type Token, type Trap } from './domain'
 import { EventList } from './EventList'
+import { TrapIcon } from './Icons'
 
 function Status({ error, loading }: { error: string; loading: boolean }) {
   if (error) return <p role="alert" className="error">{error}</p>
@@ -26,7 +27,7 @@ export function Events({ onReplay }: { onReplay: (recording: string) => void }) 
   const known = new Set(data?.map(e => e.eventId))
   const all = [...live.filter((e, i) => !known.has(e.eventId) && live.findIndex(o => o.eventId === e.eventId) === i), ...(data ?? [])]
     .sort((a, b) => b.seq - a.seq).slice(0, 200)
-  const traps = [...new Set(all.map(e => e.trapId))].sort()
+  const traps = [...new Set(all.map(e => e.trapId))].sort(byTrap)
   const shown = trap ? all.filter(e => e.trapId === trap) : all
   return (
     <>
@@ -59,12 +60,12 @@ export function Traps() {
           <table>
             <thead><tr><th>Esca</th><th>Stato</th><th className="num">Interazioni</th><th>Tecniche più viste</th><th>Ultimo evento</th></tr></thead>
             <tbody>
-              {traps.data.map(t => {
+              {[...traps.data].sort((a, b) => byTrap(a.trapId, b.trapId)).map(t => {
                 const s = stats.data?.find(x => x.trapId === t.trapId)
                 const top = s?.topTechniques ? s.topTechniques.split(', ') : []
                 return (
                   <tr key={t.trapId}>
-                    <td><b>{trapName(t.trapId)}</b> <span className="id">{t.trapId}</span></td>
+                    <td><span className="trap"><TrapIcon trapId={t.trapId} /><b>{trapName(t.trapId)}</b> <span className="id">{t.trapId}</span></span></td>
                     <td>{t.status === 'running' ? 'Attiva' : 'Ferma'}</td>
                     <td className="num">{s?.interactions ?? '-'}</td>
                     <td>{top.map(x => <div key={x}><b>{x}</b> {techniqueName(x)}</div>)}</td>
@@ -96,7 +97,7 @@ export function Tokens() {
                   <tr key={t.tokenId}>
                     <td><span className="token">{t.tokenId}</span></td>
                     <td>{t.type}</td>
-                    <td>{rest.length ? <>{trapName(trap)} <code>{rest.join(':')}</code></> : t.placedIn}</td>
+                    <td>{rest.length ? <span className="trap"><TrapIcon trapId={trap} />{trapName(trap)} <code>{rest.join(':')}</code></span> : t.placedIn}</td>
                     <td>{t.revoked ? 'Revocato' : 'Attivo'}</td>
                   </tr>
                 )

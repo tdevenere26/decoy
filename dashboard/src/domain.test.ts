@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest'
-import { describe, lanes, parse, stops, story, trapName, type DecoyEvent, type PathNode } from './domain'
+import { describe, lanes, parse, steps, story, trapName, type DecoyEvent, type PathNode } from './domain'
 
 const node = (trap: string, type: string, second: number, more: Partial<PathNode> = {}): PathNode => ({
   event_id: `${trap}-${type}-${second}`, timestamp: `2026-12-28T20:47:${String(second).padStart(2, '0')}Z`,
@@ -23,19 +23,50 @@ group('percorso', () => {
   it('non parla di passaggi se gli eventi hanno tutti l\'indirizzo dell\'attaccante', () => {
     expect(story('172.19.0.6', [node('web-01', 'sql_injection', 1)]).pivot).toBe('')
   })
-  it('toglie i cambi di stato e riunisce le azioni uguali di seguito', () => {
-    const tries = [1, 2, 3].map(s => node('ssh-01', 'login_attempt', s))
-    expect(stops([...tries, ...pivot]).map(s => [s.event_type, s.count])).toEqual(
-      [['login_attempt', 3], ['login_success', 1], ['ssh_command', 1], ['honeytoken_used', 1]])
-  })
   it('mostra sempre le quattro esche, più quelle di tipo nuovo', () => {
-    expect(lanes(pivot)).toEqual(['web-01', 'git-01', 'ssh-01', 'db-01'])
-    expect(lanes([node('ftp-01', 'login_attempt', 1)])).toEqual(['web-01', 'git-01', 'ssh-01', 'db-01', 'ftp-01'])
+    expect(lanes(['ssh-01', 'db-01', 'ssh-01'])).toEqual(['web-01', 'git-01', 'ssh-01', 'db-01'])
+    expect(lanes(['ftp-01'])).toEqual(['web-01', 'git-01', 'ssh-01', 'db-01', 'ftp-01'])
     expect(trapName('ftp-01')).toBe('ftp-01')
   })
   it('un percorso vuoto non dà errore', () => {
     expect(story(null, []).summary).toBe('Percorso non disponibile.')
-    expect(stops([])).toEqual([])
+    expect(steps([])).toEqual([])
+  })
+})
+
+group('tappe', () => {
+  let seq = 0
+  const at = (second: number, type: string, details: object, more: Partial<DecoyEvent> = {}) => event(type, details, {
+    seq: ++seq, eventId: `e${seq}`, timestamp: `2026-12-28T20:47:${String(second).padStart(2, '0')}Z`, ...more })
+  const texts = (events: DecoyEvent[]) => steps(events).map(s => (s.code ? `${s.action} ${s.code}` : s.action))
+
+  it('catena D: comandi veri, un solo accesso, honeytoken sul database', () => {
+    const session = (second: number, command: string) => [
+      at(second, 'login_success', { username: 'admin' }), at(second, 'ssh_session_state', { state: 'aperta', command }),
+      at(second, 'ssh_command', { source_type: 'ssh.output', text: 'risposta' }), at(second, 'ssh_session_state', { state: 'chiusa' })]
+    const events = [...session(1, 'cat ~/notes.txt'), ...session(2, 'cat /opt/backup/backup.conf'),
+      ...session(3, "PGPASSWORD='x y' psql -h db"), at(4, 'honeytoken_used', { role: 'backup_job' }, { trapId: 'db-01', honeytokenId: 'HT-03' })]
+    expect(texts(events)).toEqual(['entra come admin', 'esegue cat ~/notes.txt', 'esegue cat /opt/backup/backup.conf',
+      'esegue psql -h db', 'usa HT-03 come backup_job'])
+    expect(steps(events).map(s => s.honeytoken)).toEqual([null, null, null, null, 'HT-03'])
+  })
+  it('riunisce le ripetizioni di seguito, ma non quelle su esche diverse', () => {
+    const wrong = (second: number, trapId: string) => at(second, 'login_attempt', { username: 'root' }, { trapId })
+    expect(texts([wrong(1, 'ssh-01'), wrong(2, 'ssh-01'), wrong(3, 'ssh-01'), wrong(4, 'web-01')]))
+      .toEqual(['sbaglia la password 3 volte', 'sbaglia la password'])
+  })
+  it('mette in ordine di tempo, e di arrivo a parità di tempo', () => {
+    const second = at(5, 'page_view', { path: '/b' })
+    const first = at(5, 'login_success', { username: 'deploy' })
+    second.seq = 20; first.seq = 10
+    expect(texts([second, at(9, 'db_connection', { role: 'x' }), first])).toEqual(['entra come deploy', 'visita /b', 'si collega come x'])
+  })
+  it('un secondo utente sulla stessa esca è una tappa nuova', () => {
+    expect(texts([at(1, 'login_success', { username: 'a' }), at(2, 'login_success', { username: 'b' }), at(3, 'login_success', { username: 'a' })]))
+      .toEqual(['entra come a', 'entra come b'])
+  })
+  it('un comando fatto solo di variabili o di un tipo sconosciuto si mostra lo stesso', () => {
+    expect(texts([at(1, 'ssh_session_state', { state: 'aperta', command: 'A=1' }), at(2, 'nuovo_tipo', {})])).toEqual(['esegue A=1', 'nuovo_tipo'])
   })
 })
 

@@ -1,8 +1,10 @@
-import { eventName, lanes, stops, time, trapName, type PathNode } from './domain'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { lanes, time, trapName, type Step } from './domain'
+import { TrapIcon } from './Icons'
 
-const LEFT = 128
-const LANE = 38
-const TOP = 14
+const LANE = 58
+const MIN_STEP = 122
+const MAX_STEP = 245
 
 const hexagon = (x: number, y: number, r: number) =>
   Array.from({ length: 6 }, (_, i) => {
@@ -10,59 +12,91 @@ const hexagon = (x: number, y: number, r: number) =>
     return `${(x + r * Math.cos(a)).toFixed(1)},${(y + r * Math.sin(a)).toFixed(1)}`
   }).join(' ')
 
+/** Un percorso lungo va a capo dopo una barra, non in mezzo a un nome. */
+const breakable = (text: string) =>
+  text.split(/(?<=\/)/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)
+
+/** L'id dell'honeytoken non si spezza a fine riga ("HT-" e "03"). */
+function whole(text: string, token: string | null) {
+  const at = token ? text.indexOf(token) : -1
+  return token && at >= 0
+    ? <>{text.slice(0, at)}<span className="nowrap">{token}</span>{text.slice(at + token.length)}</>
+    : text
+}
+
 /**
- * Il percorso dell'attaccante: una corsia per ogni esca, una tappa per ogni azione in ordine di
- * tempo, un esagono dove ha usato un honeytoken. Con "fresh" la linea si disegna una volta sola.
+ * Il percorso dell'attaccante: una riga per ogni esca, un punto per ogni azione in ordine di tempo,
+ * un esagono dove usa un honeytoken. Sotto ogni punto c'è scritto che cosa fa. Si vedono le prime
+ * "shown" tappe: durante la riproduzione crescono una alla volta. Senza tappe restano le sole esche.
  */
-export function Track({ path, fresh = false }: { path: PathNode[]; fresh?: boolean }) {
-  const points = stops(path)
-  if (!points.length) return null
-  const rows = lanes(path)
-  const step = Math.min(120, Math.max(56, 680 / points.length))
-  const width = LEFT + step * points.length + 24
-  const height = TOP + LANE * rows.length + 34
-  const x = (i: number) => LEFT + step * (i + 0.5)
-  const y = (trap: string) => TOP + LANE * rows.indexOf(trap) + LANE / 2
-  // si cambia corsia con una curva a metà strada tra due tappe
-  const line = points.map((p, i) => {
-    if (i === 0) return `M${x(0)} ${y(p.trap_id)}`
-    const mid = (x(i - 1) + x(i)) / 2
-    return `C${mid} ${y(points[i - 1].trap_id)} ${mid} ${y(p.trap_id)} ${x(i)} ${y(p.trap_id)}`
-  }).join(' ')
-  const spoken = points.map(p =>
-    `${trapName(p.trap_id)}, ${eventName(p.event_type)}${p.honeytoken_id ? ` ${p.honeytoken_id}` : ''}`).join('; ')
+export function Track({ steps, shown }: { steps: Step[]; shown: number }) {
+  const area = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(860)
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!el) return
+    const measure = () => setRoom(el.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const step = Math.max(MIN_STEP, Math.min(MAX_STEP, Math.floor(room / Math.max(1, steps.length))))
+  const width = Math.max(room, step * steps.length)
+
+  // la tappa in corso resta visibile anche quando il percorso è più largo dello schermo
+  useLayoutEffect(() => {
+    if (shown < steps.length || shown === 0) area.current?.scrollTo({ left: step * shown - room / 2 })
+  }, [shown, steps.length, step, room])
+
+  const rows = lanes(steps.map(s => s.trapId))
+  const visited = new Set(steps.slice(0, shown).map(s => s.trapId))
+  const height = LANE * rows.length
+  const x = (i: number) => step * (i + 0.5)
+  const y = (trap: string) => LANE * (rows.indexOf(trap) + 0.5)
+  const curve = (i: number) => {
+    const [from, to, mid] = [steps[i - 1], steps[i], step * i]
+    return `M${x(i - 1)} ${y(from.trapId)}C${mid} ${y(from.trapId)} ${mid} ${y(to.trapId)} ${x(i)} ${y(to.trapId)}`
+  }
 
   return (
-    <div className="track" tabIndex={0} role="group" aria-label="Percorso dell'attaccante, scorrevole">
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Percorso: ${spoken}`}>
-        {rows.map(trap => {
-          const visited = path.some(n => n.trap_id === trap)
-          return (
-            <g key={trap} className={visited ? 'lane lane-visited' : 'lane'}>
-              <text x={0} y={y(trap) + 5}>{trapName(trap)}</text>
-              <line x1={LEFT} x2={width - 8} y1={y(trap)} y2={y(trap)} />
-            </g>
-          )
-        })}
-        <path className={fresh ? 'route route-fresh' : 'route'} d={line} pathLength={1} />
-        {points.map((p, i) => (
-          <g key={p.event_id} className="stop">
-            <title>{`${time(p.timestamp)} ${eventName(p.event_type)}${p.count > 1 ? ` (${p.count} volte)` : ''}, da ${p.source_ip}`}</title>
-            {p.event_type === 'honeytoken_used'
-              ? (
-                <>
-                  <polygon points={hexagon(x(i), y(p.trap_id), 12)} />
-                  <text className="stop-token" x={x(i)} y={y(p.trap_id) + 28}>{p.honeytoken_id}</text>
-                </>
-              )
-              : <circle cx={x(i)} cy={y(p.trap_id)} r={6} />}
-            {p.count > 1 && <text className="stop-count" x={x(i)} y={y(p.trap_id) - 11}>{p.count} volte</text>}
-          </g>
+    <div className="track">
+      <ul className="lanes" aria-label="Esche">
+        {rows.map(trap => (
+          <li key={trap} className={visited.has(trap) ? 'visited' : undefined}>
+            <TrapIcon trapId={trap} /><span>{trapName(trap)}</span>
+          </li>
         ))}
-        <text className="clock" x={x(0)} y={height - 4}>{time(points[0].timestamp)}</text>
-        {points.length > 1
-          && <text className="clock" x={x(points.length - 1)} y={height - 4}>{time(points[points.length - 1].timestamp)}</text>}
-      </svg>
+      </ul>
+      <div className="chart" ref={area} tabIndex={steps.length ? 0 : undefined} role="group" aria-label="Percorso dell'attaccante">
+        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+          {rows.map(trap => <line key={trap} className="lane" x1={0} x2={width} y1={y(trap)} y2={y(trap)} />)}
+          {steps.map((s, i) => (
+            <line key={s.id} className={i < shown ? 'guide' : 'guide waiting'} x1={x(i)} x2={x(i)} y1={y(s.trapId)} y2={height} />
+          ))}
+          {steps.slice(1).map((s, i) => (
+            <path key={s.id} className={i + 1 < shown ? 'route' : 'route waiting'} d={curve(i + 1)} pathLength={1} />
+          ))}
+          {steps.map((s, i) => (
+            <g key={s.id} className={i < shown ? 'stop' : 'stop waiting'}>
+              {s.honeytoken
+                ? <polygon points={hexagon(x(i), y(s.trapId), 17)} />
+                : <circle cx={x(i)} cy={y(s.trapId)} r={8} />}
+            </g>
+          ))}
+        </svg>
+        <ol style={{ gridTemplateColumns: `repeat(${steps.length}, ${step}px)` }}>
+          {steps.map((s, i) => (
+            <li key={s.id} className={i < shown ? undefined : 'waiting'}>
+              <time dateTime={s.timestamp}>{time(s.timestamp)}</time>
+              <span className="hidden">{trapName(s.trapId)}: </span>
+              <span className={s.honeytoken ? 'action with-honey' : 'action'}>{whole(s.action, s.honeytoken)}</span>
+              {s.code && <code title={s.code}>{breakable(s.code)}</code>}
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { Alarms } from './Alarms'
 import { getJson, usePolling } from './api'
 import type { Alarm } from './domain'
+import { Logo } from './Icons'
 import { Events, Tokens, Traps } from './Pages'
 import { Replay, type Frame } from './Replay'
 
@@ -30,7 +31,7 @@ function App() {
   return (
     <>
       <header className="top">
-        <h1>Decoy</h1>
+        <h1><Logo />Decoy</h1>
         <nav aria-label="Pagine">
           {(Object.keys(PAGES) as Page[]).map(p => (
             <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}>
@@ -43,17 +44,21 @@ function App() {
         </p>
       </header>
       <main>
-        {replayError && <p role="alert" className="error">{replayError}</p>}
+        {replayError && <p role="alert" className="page error">{replayError}</p>}
         {page === 'alarms' && (
           <>
-            {alarms.error && <p role="alert" className="error">{alarms.error}</p>}
+            {alarms.error && <p role="alert" className="page error">{alarms.error}</p>}
             {alarms.data ? <Alarms alarms={alarms.data} onReplay={replay} />
-              : !alarms.error && <p className="loading">Carico gli allarmi…</p>}
+              : !alarms.error && <p className="page loading">Carico gli allarmi…</p>}
           </>
         )}
-        {page === 'events' && <Events onReplay={replay} />}
-        {page === 'traps' && <Traps />}
-        {page === 'tokens' && <Tokens />}
+        {page !== 'alarms' && (
+          <div className="page block">
+            {page === 'events' && <Events onReplay={replay} />}
+            {page === 'traps' && <Traps />}
+            {page === 'tokens' && <Tokens />}
+          </div>
+        )}
       </main>
       {frames && <ReplayDialog frames={frames} onClose={() => setFrames(null)} />}
     </>

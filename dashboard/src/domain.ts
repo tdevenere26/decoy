@@ -52,11 +52,14 @@ const rank = (trapId: string) => {
   return i < 0 ? TRAP_ORDER.length : i
 }
 
-/** Le corsie del disegno: sempre le quattro esche, nello stesso ordine, più quelle nuove. */
-export function lanes(path: PathNode[]): string[] {
-  const seen = [...new Set(path.map(n => n.trap_id))]
+/** Lo stesso ordine delle esche in tutte le pagine. */
+export const byTrap = (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b)
+
+/** Le righe del disegno: sempre le quattro esche, nello stesso ordine, più quelle nuove. */
+export function lanes(trapIds: string[]): string[] {
+  const seen = [...new Set(trapIds)]
   const missing = TRAP_ORDER.filter(t => !seen.some(id => trapType(id) === t)).map(t => `${t}-01`)
-  return [...seen, ...missing].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+  return [...seen, ...missing].sort(byTrap)
 }
 
 const TECHNIQUES: Record<string, string> = {
@@ -131,23 +134,85 @@ export function describe(e: DecoyEvent): { title: string; code?: string } {
   }
 }
 
-export type Stop = PathNode & { count: number }
+export type Step = { id: string; timestamp: string; trapId: string; action: string; code?: string; honeytoken: string | null }
+
+/** Le variabili d'ambiente davanti a un comando (PGPASSWORD='...' psql) nascondono il comando vero. */
+const withoutEnv = (command: string) => command.replace(/^(?:[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|\S*)\s+)+(?=\S)/, '')
+
+/** Che cosa fa l'attaccante, in terza persona; null se l'evento non è una sua azione. */
+function action(e: DecoyEvent): { action: string; code?: string } | null {
+  const d = parse<Record<string, unknown>>(e.details, {})
+  const s = (key: string) => (typeof d[key] === 'string' && d[key].trim() ? d[key].trim() : undefined)
+  const who = s('username') ?? s('role')
+  switch (e.eventType) {
+    case 'ssh_session_state': {
+      const command = s('state') === 'aperta' ? s('command') : undefined
+      return command ? { action: 'esegue', code: withoutEnv(command) } : null
+    }
+    case 'ssh_command': {
+      const text = s('source_type') === 'ssh.input' ? s('text') : undefined
+      return text ? { action: 'digita', code: text } : null
+    }
+    case 'login_success': return { action: who ? `entra come ${who}` : 'entra' }
+    case 'login_attempt': return { action: 'sbaglia la password' }
+    case 'honeytoken_used': return { action: `usa ${e.honeytokenId ?? 'un honeytoken'}${who ? ` come ${who}` : ''}` }
+    case 'sql_injection':
+      return d.password_injection === true
+        ? { action: 'SQL injection nella password' }
+        : { action: `SQL injection ${s('q') ? 'nella ricerca' : 'nel login'}`, code: s('q') ?? s('username') }
+    case 'path_traversal': return { action: d.blocked === true ? 'prova a leggere' : 'legge', code: s('nome') }
+    case 'git_access':
+      return { action: s('action') === 'push' ? 'prova a modificare' : 'scarica il repository', code: s('repository') }
+    case 'db_connection': return { action: who ? `si collega come ${who}` : 'si collega' }
+    case 'auth_denied': return { action: 'viene respinto', code: s('path') }
+    case 'recon_404': return { action: 'cerca una pagina che non esiste', code: s('path') }
+    case 'page_view':
+      if (s('nome')) return { action: 'scarica', code: s('nome') }
+      return s('q') ? { action: 'cerca', code: s('q') } : { action: 'visita', code: s('path') }
+    default: return { action: eventName(e.eventType).toLowerCase() }
+  }
+}
+
+/** Azioni che, ripetute di seguito, contano come una sola tappa. */
+const REPEATED: Record<string, (n: number) => string> = {
+  login_attempt: n => `sbaglia la password ${n} volte`,
+  page_view: n => `visita ${n} pagine`,
+  recon_404: n => `cerca ${n} pagine che non esistono`,
+  auth_denied: n => `viene respinto ${n} volte`,
+}
 
 /**
- * Le tappe del percorso: senza le aperture e chiusure di sessione, che non sono azioni, e con le
- * azioni uguali di seguito riunite in una sola (cento password provate sono una tappa, non cento).
+ * Le tappe del percorso, dalla prima all'ultima. Restano fuori le risposte delle esche, le chiusure
+ * di sessione e i nuovi accessi con lo stesso utente sulla stessa esca: un programma automatico si
+ * ricollega a ogni comando. L'elenco degli eventi li mostra comunque tutti.
  */
-export function stops(path: PathNode[]): Stop[] {
-  const actions = path.filter(n => n.event_type !== 'ssh_session_state')
-  const result: Stop[] = []
-  for (const n of actions.length ? actions : path) {
-    const last = result[result.length - 1]
-    if (last && last.trap_id === n.trap_id && last.event_type === n.event_type
-        && last.honeytoken_id === n.honeytoken_id && last.source_ip === n.source_ip) {
-      last.count++
-    } else {
-      result.push({ ...n, count: 1 })
+export function steps(events: DecoyEvent[]): Step[] {
+  const ordered = [...events].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.seq - b.seq)
+  const result: Step[] = []
+  const entered = new Set<string>()
+  let repeated = { key: '', count: 0 }
+  for (const e of ordered) {
+    const what = action(e)
+    if (!what) continue
+    if (e.eventType === 'login_success') {
+      const login = `${e.trapId} ${what.action}`
+      if (entered.has(login)) continue
+      entered.add(login)
     }
+    const key = `${e.trapId} ${e.eventType}`
+    const many = REPEATED[e.eventType]
+    if (many && key === repeated.key) {
+      repeated.count++
+      const last = result[result.length - 1]
+      last.action = many(repeated.count)
+      last.code = undefined
+      continue
+    }
+    repeated = { key, count: 1 }
+    result.push({
+      id: e.eventId, timestamp: e.timestamp, trapId: e.trapId, ...what,
+      honeytoken: e.eventType === 'honeytoken_used' ? e.honeytokenId : null,
+    })
   }
   return result
 }
@@ -162,13 +227,17 @@ export function duration(from: string, to: string): string {
 const list = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`
 
+export const visitedTraps = (path: PathNode[]) => [...new Set(path.map(n => n.trap_id))]
+export const usedTokens = (path: PathNode[]) =>
+  [...new Set(path.flatMap(n => (n.event_type === 'honeytoken_used' && n.honeytoken_id ? [n.honeytoken_id] : [])))]
+
 export type Story = { summary: string; pivot: string }
 
 /** Che cosa è successo, in una o due frasi. */
 export function story(attackerIp: string | null, path: PathNode[]): Story {
   if (!path.length) return { summary: 'Percorso non disponibile.', pivot: '' }
-  const visited = [...new Set(path.map(n => n.trap_id))]
-  const tokens = [...new Set(path.flatMap(n => n.event_type === 'honeytoken_used' && n.honeytoken_id ? [n.honeytoken_id] : []))]
+  const visited = visitedTraps(path)
+  const tokens = usedTokens(path)
   const time = duration(path[0].timestamp, path[path.length - 1].timestamp)
   const where = visited.length === 1
     ? `Ha colpito una sola esca, ${trapName(visited[0])}, per ${time}`

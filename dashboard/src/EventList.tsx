@@ -1,3 +1,4 @@
+import { TrapIcon } from './Icons'
 import { describe, parse, techniqueName, time, trapName, type DecoyEvent } from './domain'
 
 /** Elenco di eventi, usato nella pagina Eventi e dentro ogni allarme. */
@@ -14,7 +15,7 @@ export function EventList({ events, onReplay }: { events: DecoyEvent[]; onReplay
             return (
               <tr key={e.eventId} className={e.eventType === 'honeytoken_used' ? 'with-token' : undefined}>
                 <td className="when">{time(e.timestamp)}</td>
-                <td>{trapName(e.trapId)}</td>
+                <td><span className="trap"><TrapIcon trapId={e.trapId} />{trapName(e.trapId)}</span></td>
                 <td className="what">
                   <span className="title">{title}</span>
                   {code && <pre>{code}</pre>}
