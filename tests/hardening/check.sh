@@ -121,6 +121,13 @@ for s in web-panel git-trap; do
     || fail "$s ha ancora delle capability effettive"
 done
 ok "nell'esca SSH NoNewPrivs=1; pannello e Gitea non hanno capability effettive"
+# RS12: il processo principale di pannello, Gitea e database non è root. L'esca SSH è l'eccezione
+# dichiarata in tests/isolation/README.md: sshd deve poter diventare l'utente che fa login.
+for s in web-panel git-trap db-trap; do
+  uid=$($DC exec -T "$s" awk '/^Uid/ {print $3}' /proc/1/status | tr -d '[:space:]')
+  [[ "$uid" =~ ^[1-9][0-9]*$ ]] || fail "$s: il processo principale gira come root (uid '$uid')"
+done
+ok "pannello, Gitea e database esca girano come utenti non root"
 
 echo "== 1b. Nessuna password o honeytoken nelle immagini"
 # Le password arrivano all'avvio (variabili d'ambiente), mai al momento della costruzione: nelle

@@ -67,6 +67,7 @@ services:
       TARGET_HOST: trap-backend
       TARGET_PORT: "22"
       LISTEN_PORT: "22"
+      RECORDINGS_RETENTION: ${EVENTS_RETENTION:-PT0S}     # come per gli eventi (RS15); PT0S = spenta
     volumes:
       - recordings:/recordings            # scritto SOLO qui; nessuna esca lo monta
       - proxy-hostkey:/var/lib/ssh-proxy
@@ -171,6 +172,7 @@ services:
   mgmt-canary:
     image: busybox:1.37
     command: ["httpd", "-f", "-p", "8080"]
+    user: "65534:65534"                  # nobody (RS12)
     <<: *minimi-privilegi
     cpus: 0.25
     mem_limit: 32m
