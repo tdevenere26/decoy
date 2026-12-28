@@ -1,6 +1,7 @@
 package it.poliba.decoy.collector;
 
 import it.poliba.decoy.collector.correlation.CorrelationProperties;
+import it.poliba.decoy.collector.integrity.ChainVerifier;
 import it.poliba.decoy.common.EventSchema;
 import java.time.Clock;
 import org.springframework.boot.SpringApplication;
@@ -16,6 +17,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class CollectorApplication {
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("verifica")) {
+            System.exit(ChainVerifier.command());
+        }
         SpringApplication.run(CollectorApplication.class, args);
     }
 

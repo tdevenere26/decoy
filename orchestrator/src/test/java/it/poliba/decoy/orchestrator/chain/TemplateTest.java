@@ -34,4 +34,32 @@ class TemplateTest {
 
         assertTrue(ex.getMessage().contains("manca"), ex.getMessage());
     }
+
+    @Test
+    void renderPuoCodificareIValoriMaNonIlTestoDellaCatena() {
+        assertEquals("/a/<x>", Template.render("/a/${v}", Map.of("v", "x"), v -> "<" + v + ">"));
+    }
+
+    @Test
+    void maskRimetteINomiAlPostoDeiValori() {
+        assertEquals("utente ${user}, password ${pw} rifiutata",
+                Template.mask("utente admin, password Estate2024! rifiutata", Map.of("user", "admin", "pw", "Estate2024!")));
+    }
+
+    @Test
+    void maskTrovaAncheIlValoreCodificatoPerLUrl() {
+        assertEquals("GET /x?p=${pw} e /y/${pw}",
+                Template.mask("GET /x?p=a+b%26c e /y/a%20b%26c", Map.of("pw", "a b&c")));
+    }
+
+    /** Se un valore è contenuto in un altro vince il più lungo: del segreto non deve restare un pezzo. */
+    @Test
+    void maskParteDalValorePiuLungo() {
+        assertEquals("letto ${pw}", Template.mask("letto admin-2026", Map.of("user", "admin", "pw", "admin-2026")));
+    }
+
+    @Test
+    void maskNonToccaIValoriDiUnODueCaratteri() {
+        assertEquals("SQLSTATE 28P01", Template.mask("SQLSTATE 28P01", Map.of("n", "1", "vuota", "")));
+    }
 }

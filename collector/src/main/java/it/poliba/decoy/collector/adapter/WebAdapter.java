@@ -27,12 +27,21 @@ public class WebAdapter implements LogAdapter {
             "web.access.denied", "auth_denied");
 
     /**
-     * Regola per riconoscere una SQL injection nella ricerca: apici, commenti o separatori SQL,
-     * oppure parole chiave SQL come parole intere. Una ricerca normale ("Rossi", "via Roma 3")
-     * non le contiene.
+     * Regola per riconoscere una SQL injection nella ricerca. L'apostrofo da solo non basta: "D'Amico"
+     * e "L'Aquila" sono ricerche normali. È sospetto quando non sta tra due lettere (spaiato in
+     * fondo, prima di uno spazio, di un numero...), quando ce ne sono due nella stessa parola, o
+     * quando tra due apostrofi c'è una parola SQL. Le parole chiave contano solo dentro una
+     * costruzione SQL ("union select", "drop table", "sleep("...) oppure da sole e tutte maiuscole:
+     * "Select Srl" e "Union Food" sono nomi di aziende. Limite: un solo apostrofo tra due lettere
+     * ("a'b") usato come sonda non si distingue da un cognome.
      */
     private static final Pattern SQL_INJECTION = Pattern.compile(
-            "['\";]|--|/\\*|(?i)\\b(union|select|insert|update|delete|drop|sleep|benchmark|pg_sleep)\\b");
+            "[\";]|--|/\\*|(?<!\\p{L})'|'(?!\\p{L})|'\\p{L}++'"
+            + "|(?i:'[^']*\\b(?:or|and|like|ilike|union|select|having)\\b[^']*')"
+            + "|(?i:\\bunion\\b[\\s(]+(?:(?:all|distinct)\\b[\\s(]*)?select\\b|\\bselect\\s[^']{1,200}?\\sfrom\\b"
+            + "|\\bselect\\s*[\\d*@(]|\\binsert\\s+into\\b|\\bupdate\\s+\\S+\\s+set\\b|\\bdelete\\s+from\\b"
+            + "|\\bdrop\\s+(?:table|database|schema|view|role|user)\\b|\\b(?:pg_sleep|sleep|benchmark)\\s*\\()"
+            + "|^\\s*(?:UNION|SELECT|INSERT|UPDATE|DELETE|DROP)\\s*$");
 
     @Override
     public String trapType() {

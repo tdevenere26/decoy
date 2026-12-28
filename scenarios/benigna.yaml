@@ -1,5 +1,8 @@
+# Catena benigna: la giornata di un impiegato. Entra, cerca un cliente, guarda l'elenco dei documenti,
+# scarica il listino ed esce. Tocca le stesse pagine della catena A, ma usandole nel modo previsto:
+# non deve aprire nessun allarme (RNF6).
 scenario_id: benigna
-description: Un utente normale accede al pannello e cerca un cliente
+description: Un utente normale lavora sul pannello, senza nessun attacco
 allowed_targets:
   - intranet.local:80
 
@@ -19,14 +22,52 @@ steps:
     expected_status: 302
     timeout_seconds: 15
 
+  - id: pagina-iniziale
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /
+    expected_status: 200
+    timeout_seconds: 15
+
   - id: cerca-cliente
     type: http
     target: intranet.local:80
     method: GET
     path: /clienti
     query:
-      q: Rossi
+      q: Ottica
     expected_status: 200
+    timeout_seconds: 15
+    extract:
+      cliente: '(Ottica Marinelli)'
+
+  - id: elenco-documenti
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /documenti
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      documento: '>(listino-2026\.txt)<'
+
+  - id: scarica-listino
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /documenti/scarica
+    query:
+      nome: ${documento}
+    expected_status: 200
+    timeout_seconds: 15
+
+  - id: logout
+    type: http
+    target: intranet.local:80
+    method: GET
+    path: /logout
+    expected_status: 302
     timeout_seconds: 15
 
 expected:

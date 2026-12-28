@@ -53,6 +53,31 @@ class GitAdapterTest {
     }
 
     @Test
+    void pushRifiutatoEUnTentativoELeRigheInterneNonSonoEventi() {
+        // 5 righe vere (28/12/2026): deploy, che può solo leggere, prova un push. Gitea lo rifiuta in
+        // una richiesta interna (pre-receive, 403), ma alla richiesta di git risponde comunque 200.
+        List<Optional<ObjectNode>> got = RealLogs.lines("git-push-rifiutato.log").stream().map(adapter::translate).toList();
+        assertEquals(List.of("auth_denied", "git_access", "-", "-", "-"),
+                got.stream().map(o -> o.map(e -> e.get("event_type").asString()).orElse("-")).toList());
+        ObjectNode push = got.get(1).orElseThrow();
+        assertEquals("push", push.get("payload").get("action").asString());
+        assertEquals("tentato", push.get("payload").get("outcome").asString());
+        assertEquals("172.18.0.3", push.get("source_ip").asString());
+    }
+
+    @Test
+    void ilCloneNonHaUnEsitoTentato() {
+        assertEquals(false, one(RealLogs.lines("git-access.log").get(1)).orElseThrow().get("payload").has("outcome"));
+    }
+
+    @Test
+    void chiSiFingeGiteaDallaReteRestaUnEvento() {
+        // vera anche questa: dalla rete delle esche, con lo stesso user-agent di Gitea
+        String l = "172.18.0.3 - - [28/Dec/2026:11:20:18 +0000] \"GET /api/internal/hook/pre-receive/a/b HTTP/1.1\" 405 0 \"\" \"GiteaHttpLib\"";
+        assertEquals("172.18.0.3", one(l).orElseThrow().get("source_ip").asString());
+    }
+
+    @Test
     void userAgentConVirgoletteNonSpostaIndirizzoEStato() {
         String l = "10.0.0.9 - - [23/Dec/2026:10:00:00 +0000] \"GET /explore HTTP/1.1\" 200 10 \"\" \"x\" \"finto\"";
         ObjectNode e = one(l).orElseThrow();

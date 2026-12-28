@@ -3,6 +3,11 @@ package it.poliba.decoy.orchestrator.run;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.server.Environment;
 import org.apache.sshd.server.ExitCallback;
 import org.apache.sshd.server.SshServer;
@@ -25,15 +30,35 @@ final class TestSshServer implements AutoCloseable {
     static final String USER = "admin";
     static final String PASSWORD = "segreta";
 
+    private final List<String> offeredKeys = new CopyOnWriteArrayList<>();
+    private final Set<String> usersSeen = ConcurrentHashMap.newKeySet();
     private final SshServer server = SshServer.setUpDefaultServer();
 
     TestSshServer() throws IOException {
         server.setHost("127.0.0.1");
         server.setPort(0); // porta scelta dal sistema
         server.setKeyPairProvider(new SimpleGeneratorHostKeyProvider()); // chiave solo in memoria
-        server.setPasswordAuthenticator((user, pass, session) -> USER.equals(user) && PASSWORD.equals(pass));
+        server.setPasswordAuthenticator((user, pass, session) -> {
+            usersSeen.add(user);
+            return USER.equals(user) && PASSWORD.equals(pass);
+        });
+        server.setPublickeyAuthenticator((user, key, session) -> {
+            usersSeen.add(user);
+            offeredKeys.add(KeyUtils.getFingerPrint(key));
+            return false;
+        });
         server.setCommandFactory((channel, command) -> new ScriptedCommand(command));
         server.start();
+    }
+
+    /** Impronte delle chiavi pubbliche che i client hanno provato a usare. */
+    List<String> offeredKeys() {
+        return List.copyOf(offeredKeys);
+    }
+
+    /** Nomi utente con cui i client hanno provato a entrare. */
+    Set<String> usersSeen() {
+        return Set.copyOf(usersSeen);
     }
 
     int port() {

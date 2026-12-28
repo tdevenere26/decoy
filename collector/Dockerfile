@@ -11,7 +11,8 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 # --- 2) immagine finale: solo JRE, utente non root. Nessun token nell'immagine: arrivano all'avvio.
 FROM eclipse-temurin:21-jre
 RUN useradd --system --uid 10004 --home-dir /nonexistent --shell /usr/sbin/nologin collector \
- && mkdir -p /app
+ && mkdir -p /app /anchors \
+ && chown collector:collector /anchors
 COPY --from=build /src/collector/target/collector.jar /app/collector.jar
 USER collector
 EXPOSE 8080
