@@ -1,8 +1,20 @@
 export type Frame = { time: number; type: 'i' | 'o'; text: string }
 
-// React mostra il testo come testo: nessun HTML viene interpretato
+// Un elemento per ogni pezzo della sessione: tempo e direzione (IN = digitato dall'attaccante,
+// OUT = risposta dell'esca) stanno in colonne proprie, fuori dal testo. Così un output che
+// contiene "[1.00s IN ]" resta testo dentro una riga OUT e non sembra un comando digitato.
+// React mostra il testo come testo: nessun HTML viene interpretato (RS2); le sequenze del
+// terminale le toglie già l'API (TerminalSanitizer).
 export function Replay({ frames }: { frames: Frame[] }) {
   return (
-    <pre>{frames.map(f => `[${f.time.toFixed(2)}s ${f.type === 'i' ? 'IN ' : 'OUT'}] ${f.text}\n`).join('')}</pre>
+    <div className="replay" role="log" aria-label="Replay della sessione SSH">
+      {frames.map((f, i) => (
+        <div key={i} className={`frame frame-${f.type}`} data-type={f.type}>
+          <span className="frame-time">{f.time.toFixed(2)}s</span>{' '}
+          <span className="frame-dir">{f.type === 'i' ? 'IN' : 'OUT'}</span>{' '}
+          <pre className="frame-text">{f.text}</pre>
+        </div>
+      ))}
+    </div>
   )
 }
