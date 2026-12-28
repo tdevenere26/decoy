@@ -1,7 +1,6 @@
 package it.poliba.decoy.collector.adapter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import it.poliba.decoy.collector.CollectorProperties;
@@ -61,12 +60,17 @@ class DbAdapterTest {
     }
 
     @Test
-    void honeytokenRevocatoONonNelCatalogoRespinto() {
+    void honeytokenRevocatoONonNelCatalogoRestaUnaConnessione() {
+        // respingere la riga farebbe sparire l'accesso di un attaccante proprio perché ha usato
+        // una password revocata
         DbAdapter senzaCatalogo = new DbAdapter(
                 new CollectorProperties(Map.of(), Map.of("backup", "HT-01"), Set.of(), 0, 0, 0),
                 id -> Optional.empty());
         String line = RealLogs.lines("db-postgres.json").stream()
                 .filter(l -> l.contains("connection authorized: user=backup ")).findFirst().orElseThrow();
-        assertThrows(BadLineException.class, () -> senzaCatalogo.translate(line));
+        ObjectNode e = senzaCatalogo.translate(line).orElseThrow();
+        assertEquals("db_connection", e.get("event_type").asString());
+        assertTrue(e.get("honeytoken").isNull());
+        assertEquals("HT-01", e.get("payload").get("honeytoken_revoked").asString());
     }
 }

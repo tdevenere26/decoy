@@ -96,8 +96,14 @@ reject "honeytoken che non è nel catalogo" \
   "INSERT INTO events(event_id, timestamp_, trap_id, trap_type, event_type, source_ip, honeytoken_id, details) VALUES ($(printf "$base" 3 web-01 "'HT-99'"))"
 reject "stesso event_id inserito due volte" \
   "INSERT INTO events(event_id, timestamp_, trap_id, trap_type, event_type, source_ip, details) VALUES ('11111111-1111-4111-8111-111111111111', now(), 'web-01', 'web', 'page_view', '172.28.0.10', '{}')"
-reject "tipo di trappola sconosciuto" \
-  "INSERT INTO traps(trap_id, trap_type) VALUES ('ftp-01', 'ftp')"
+reject "tipo di trappola mal scritto" \
+  "INSERT INTO traps(trap_id, trap_type) VALUES ('ftp-02', 'FTP server')"
+# RF2: un tipo di trappola nuovo non richiede di cambiare lo schema
+if psql_db -c "INSERT INTO traps(trap_id, trap_type) VALUES ('ftp-01', 'ftp')" >/dev/null 2>&1; then
+  ok "accettato: tipo di trappola nuovo (ftp) senza cambiare lo schema"
+else
+  fail "un tipo di trappola nuovo (ftp) è respinto dal database"
+fi
 
 echo
 if [ "$FAILS" -eq 0 ]; then
