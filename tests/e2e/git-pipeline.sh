@@ -140,6 +140,8 @@ grep -q 'pre-receive/infra/deploy-pipeline HTTP/1.1" 403' <<<"$ACCESS" \
   || fail "nel log manca il push rifiutato"
 grep -q "UserSignIn: user's password is invalid .*name: deploy" <<<"$(gitlog gitea.log)" \
   || fail "nel log manca il login con password sbagliata"
+! grep -vqE '\[[^]]+:[0-9]{2}\.[0-9]{3} [+-][0-9]{4}\]' <<<"$ACCESS" \
+  || fail "nel log ci sono righe senza i millisecondi: il percorso dell'attaccante perderebbe l'ordine"
 # la preparazione dell'esca (fatta da dentro il container) non deve sembrare un attacco
 ! grep -q '^127\.0\.0\.1 - marco.r' <<<"$ACCESS" || fail "nel log ci sono gli accessi della preparazione"
 ok "nel log: accesso anonimo, login sbagliato, clone di deploy, push rifiutato (nessun rumore della preparazione)"

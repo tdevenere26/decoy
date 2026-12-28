@@ -7,7 +7,9 @@ allarmi, sessioni e catalogo degli honeytoken, senza mai restituire il valore de
 Ogni richiesta richiede l'autenticazione (RS4). L'API non \`e collegata alla rete delle esche.
 
 \subsection{Dashboard}
-La dashboard, scritta in React e TypeScript, mostra eventi, allarmi, trappole e token.
+La dashboard, scritta in React e TypeScript, mostra allarmi, eventi, esche e honeytoken.
+Per ogni allarme disegna il percorso dell'attaccante da un'esca all'altra e segna dove ha usato un honeytoken;
+il percorso si pu\`o rivedere tappa per tappa.
 Riceve gli eventi tramite Server-Sent Events e, come ripiego, ricarica i dati ogni 2,5 secondi.
 
 \subsection{Replay delle sessioni SSH}

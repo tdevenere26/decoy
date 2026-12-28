@@ -19,7 +19,9 @@ USER 1000:1000
 # "verifica" a ogni push. Solo l'amministratore può scrivere nel repository, quindi un attaccante non
 # decide che cosa viene eseguito. Il resto che non serve all'esca è spento: SSH, iscrizioni,
 # migrazioni, pacchetti; i webhook non possono chiamare nessun indirizzo; gli utenti normali non
-# possono creare repository né organizzazioni. I log non ruotano: sono evidenze.
+# possono creare repository né organizzazioni. I log non ruotano: sono evidenze. In access.log l'ora
+# ha i millisecondi (ACCESS_LOG_TEMPLATE, per il resto è il formato di Gitea): senza, gli eventi di
+# esche diverse nello stesso secondo finiscono nell'ordine sbagliato nel percorso dell'attaccante.
 ENV GITEA__security__INSTALL_LOCK=true \
     GITEA__database__DB_TYPE=sqlite3 \
     GITEA__server__DOMAIN=git.corp.local \
@@ -38,6 +40,7 @@ ENV GITEA__security__INSTALL_LOCK=true \
     GITEA__log__MODE=console,file \
     GITEA__log__ROOT_PATH=/var/log/decoy/git \
     GITEA__log__logger_0X2E_access_0X2E_MODE=accessfile \
+    GITEA__log__ACCESS_LOG_TEMPLATE='{{.Ctx.RemoteHost}} - {{.Identity}} {{.Start.Format "[02/Jan/2006:15:04:05.000 -0700]" }} "{{.Ctx.Req.Method}} {{.Ctx.Req.URL.RequestURI}} {{.Ctx.Req.Proto}}" {{.ResponseWriter.Status}} {{.ResponseWriter.Size}} "{{.Ctx.Req.Referer}}" "{{.Ctx.Req.UserAgent}}"' \
     GITEA__log_0X2E_accessfile__MODE=file \
     GITEA__log_0X2E_accessfile__FILE_NAME=access.log \
     GITEA__log_0X2E_accessfile__LOG_ROTATE=false \

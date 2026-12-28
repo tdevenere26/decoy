@@ -1,82 +1,81 @@
-import { useEffect, useState } from 'react'
+import '@fontsource-variable/archivo/wdth.css'
+import './style.css'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Alarms } from './Alarms'
+import { getJson, usePolling } from './api'
+import type { Alarm } from './domain'
+import { Logo } from './Icons'
+import { Events, Tokens, Traps } from './Pages'
 import { Replay, type Frame } from './Replay'
 
-type Row = Record<string, unknown>
-
-
-const PAGES = { events: 'Eventi', alarms: 'Allarmi', traps: 'Trappole', stats: 'Riepilogo', tokens: 'Token' } as const
+const PAGES = { alarms: 'Allarmi', events: 'Eventi', traps: 'Esche', tokens: 'Honeytoken' } as const
 type Page = keyof typeof PAGES
 
-async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url)
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  return r.json() as Promise<T>
-}
-
 function App() {
-  const [page, setPage] = useState<Page>('events')
-  const [rows, setRows] = useState<Row[]>([])
+  const [page, setPage] = useState<Page>('alarms')
   const [frames, setFrames] = useState<Frame[] | null>(null)
-  const [error, setError] = useState('')
+  const [replayError, setReplayError] = useState('')
+  const alarms = usePolling<Alarm[]>('/api/alarms')
+  const count = alarms.data?.length ?? 0
 
-  useEffect(() => {
-    let active = true
-    setRows([])
-    const load = () =>
-      getJson<Row[]>(`/api/${page}`)
-        .then(data => { if (active) { setRows(data); setError('') } })
-        .catch((e: Error) => { if (active) setError(e.message) })
-    load()
-    // ripiego: anche se SSE cade, il polling ricarica tutto
-    const timer = setInterval(load, 2500)
-    const source = page === 'events' ? new EventSource('/api/stream') : null
-    if (source) {
-      source.onmessage = m => {
-        const row = JSON.parse(m.data) as Row
-        setRows(old => [row, ...old.filter(r => r.eventId !== row.eventId)].slice(0, 200))
-      }
-    }
-    return () => { active = false; clearInterval(timer); source?.close() }
-  }, [page])
+  useEffect(() => { document.title = count ? `(${count}) Decoy` : 'Decoy' }, [count])
 
-  const replay = (name: string) =>
+  const replay = (name: string) => {
+    setReplayError('')
     getJson<Frame[]>(`/api/recordings/${encodeURIComponent(name)}`)
       .then(setFrames)
-      .catch((e: Error) => setError(e.message))
-
-  const columns = rows.length ? Object.keys(rows[0]).filter(c => c !== 'seq' && c !== 'recording') : []
+      .catch(() => setReplayError('Registrazione non disponibile: potrebbe essere scaduta o già cancellata.'))
+  }
 
   return (
-    <main>
-      <h1>Decoy</h1>
-      <nav>
-        {(Object.keys(PAGES) as Page[]).map(p => (
-          <button key={p} disabled={p === page} onClick={() => { setPage(p); setFrames(null) }}>{PAGES[p]}</button>
-        ))}
-      </nav>
-      {error && <p role="alert">Errore: {error}</p>}
-      {frames && (
-        <section>
-          <button onClick={() => setFrames(null)}>Chiudi replay</button>
-          <Replay frames={frames} />
-        </section>
-      )}
-      {!rows.length && <p>Nessun dato.</p>}
-      <table>
-        <thead><tr>{columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={String(row.eventId ?? i)}>
-              {columns.map(c => <td key={c}>{String(row[c] ?? '')}</td>)}
-              {typeof row.recording === 'string' && (
-                <td><button onClick={() => replay(row.recording as string)}>Replay</button></td>
-              )}
-            </tr>
+    <>
+      <header className="top">
+        <h1><Logo />Decoy</h1>
+        <nav aria-label="Pagine">
+          {(Object.keys(PAGES) as Page[]).map(p => (
+            <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}>
+              {PAGES[p]}{p === 'alarms' && count > 0 && <span className="count">{count}</span>}
+            </button>
           ))}
-        </tbody>
-      </table>
-    </main>
+        </nav>
+        <p className={alarms.error ? 'link link-down' : 'link'}>
+          {alarms.error ? 'Non collegata' : alarms.data ? 'In ascolto' : 'Collegamento…'}
+        </p>
+      </header>
+      <main>
+        {replayError && <p role="alert" className="page error">{replayError}</p>}
+        {page === 'alarms' && (
+          <>
+            {alarms.error && <p role="alert" className="page error">{alarms.error}</p>}
+            {alarms.data ? <Alarms alarms={alarms.data} onReplay={replay} />
+              : !alarms.error && <p className="page loading">Carico gli allarmi…</p>}
+          </>
+        )}
+        {page !== 'alarms' && (
+          <div className="page block">
+            {page === 'events' && <Events onReplay={replay} />}
+            {page === 'traps' && <Traps />}
+            {page === 'tokens' && <Tokens />}
+          </div>
+        )}
+      </main>
+      {frames && <ReplayDialog frames={frames} onClose={() => setFrames(null)} />}
+    </>
+  )
+}
+
+function ReplayDialog({ frames, onClose }: { frames: Frame[]; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (!ref.current?.open) ref.current?.showModal() }, [])
+  return (
+    <dialog ref={ref} onClose={onClose} aria-labelledby="replay-title">
+      <header>
+        <h2 id="replay-title">Sessione SSH registrata</h2>
+        <button onClick={() => ref.current?.close()}>Chiudi</button>
+      </header>
+      {frames.length ? <Replay frames={frames} /> : <p>La sessione non contiene testo.</p>}
+    </dialog>
   )
 }
 

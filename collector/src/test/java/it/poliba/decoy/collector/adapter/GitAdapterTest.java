@@ -45,6 +45,12 @@ class GitAdapterTest {
     }
 
     @Test
+    void iMillisecondiRestanoNellOrario() {
+        String l = "10.0.0.9 - deploy [28/Dec/2026:21:57:31.482 +0100] \"GET /infra/deploy-pipeline/actions HTTP/1.1\" 200 10 \"\" \"x\"";
+        assertEquals("2026-12-28T20:57:31.482Z", one(l).orElseThrow().get("timestamp").asString());
+    }
+
+    @Test
     void ricognizioneEPush() {
         String nf = "10.0.0.9 - - [23/Dec/2026:10:00:00 +0000] \"GET /.env HTTP/1.1\" 404 10 \"\" \"nikto\"";
         String push = "10.0.0.9 - deploy [23/Dec/2026:10:00:00 +0000] \"GET /infra/deploy-pipeline.git/info/refs?service=git-receive-pack HTTP/1.1\" 200 10 \"\" \"git/2.43\"";
