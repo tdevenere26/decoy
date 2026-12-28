@@ -67,7 +67,7 @@ services:
       TARGET_PORT: "22"
       LISTEN_PORT: "22"
     volumes:
-      - recordings:/recordings            # montato SOLO qui
+      - recordings:/recordings            # scritto SOLO qui; nessuna esca lo monta
       - proxy-hostkey:/var/lib/ssh-proxy
       - ssh-logs:/var/log/decoy/ssh        # eventi JSON lines delle sessioni (per Fluent Bit, passo 8)
     <<: *minimi-privilegi
@@ -77,11 +77,13 @@ services:
     cpus: 1
     mem_limit: 512m
     pids_limit: 300
+    # Niente rete di gestione: il proxy non si collega al collettore, scrive gli eventi sul volume
+    # ssh-logs e Fluent Bit li legge da lì. Il proxy è il servizio esposto all'attaccante: se
+    # venisse compromesso, da qui non arriverebbe né al collettore né alla dashboard.
     networks:
       decoy-net:
         aliases: [srv-backup-01]
       ssh-backend: {}
-      mgmt-net: {}
     depends_on: [ssh-trap]
 
   # Database esca: PostgreSQL 17 vero, dati finti. Per chi è su decoy-net si chiama
