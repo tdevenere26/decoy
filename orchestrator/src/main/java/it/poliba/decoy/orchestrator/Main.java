@@ -3,33 +3,50 @@ package it.poliba.decoy.orchestrator;
 import it.poliba.decoy.orchestrator.chain.Chain;
 import it.poliba.decoy.orchestrator.chain.ChainLoader;
 import it.poliba.decoy.orchestrator.chain.InvalidChainException;
+import it.poliba.decoy.orchestrator.compare.Collected;
+import it.poliba.decoy.orchestrator.compare.Comparison;
+import it.poliba.decoy.orchestrator.compare.Verdict;
 import it.poliba.decoy.orchestrator.run.ChainRunner;
+import it.poliba.decoy.orchestrator.run.RunReport;
 import it.poliba.decoy.orchestrator.run.StepExecutors;
-import it.poliba.decoy.orchestrator.run.StepFailedException;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Riga di comando dell'orchestratore.
  *
  * <pre>
  *   validate FILE...   controlla una o più catene, senza contattare nessuno
- *   run FILE           controlla la catena e la esegue
+ *   run FILE           controlla la catena, la esegue e scrive su stdout i dati dell'esecuzione
+ *   compare FILE       confronta gli allarmi attesi dalla catena con quelli rilevati, letti da
+ *                      stdin ({@link Collected}), e scrive il report su stdout ({@link Verdict})
  * </pre>
  *
- * Codici d'uscita (li legge la CI): 0 tutto bene, 1 uno step è fallito, 2 catena non valida o
- * comando scritto male.
+ * Su stdout va solo il JSON, su una riga; i log vanno su stderr.
+ *
+ * <p>Codici d'uscita (li leggono chains.sh e la CI): 0 tutto bene, 1 uno step è fallito, 2 catena o
+ * dati non validi, oppure comando scritto male, 3 atteso e rilevato non coincidono.
  */
 public final class Main {
 
     static final int OK = 0;
     static final int STEP_FAILED = 1;
     static final int INVALID = 2;
+    static final int MISMATCH = 3;
 
     private static final Logger LOG = LoggerFactory.getLogger(Main.class);
+
+    /** Ignora i campi in più: i dati possono arricchirsi senza rompere il confronto. */
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     private Main() {}
 
@@ -44,7 +61,10 @@ public final class Main {
         if (args.length == 2 && args[0].equals("run")) {
             return run(Path.of(args[1]));
         }
-        LOG.error("uso: validate FILE...  |  run FILE");
+        if (args.length == 2 && args[0].equals("compare")) {
+            return compare(Path.of(args[1]));
+        }
+        LOG.error("uso: validate FILE...  |  run FILE  |  compare FILE < dati.json");
         return INVALID;
     }
 
@@ -67,22 +87,62 @@ public final class Main {
     }
 
     private static int run(Path file) {
-        Chain chain;
-        try {
-            chain = new ChainLoader().load(file);
-        } catch (InvalidChainException ex) {
-            LOG.error(ex.getMessage());
-            return INVALID;
-        } catch (IOException ex) {
-            LOG.error("{}: file non leggibile ({})", file, ex.toString());
+        Chain chain = loadOrExplain(file);
+        if (chain == null) {
             return INVALID;
         }
         try (StepExecutors executors = new StepExecutors()) {
-            new ChainRunner(executors).run(chain);
-            return OK;
-        } catch (StepFailedException ex) {
-            LOG.error("catena {} interrotta: {}", chain.scenarioId(), ex.getMessage());
-            return STEP_FAILED;
+            RunReport report = new ChainRunner(executors).run(chain);
+            printJson(report);
+            return RunReport.DONE.equals(report.result()) ? OK : STEP_FAILED;
         }
+    }
+
+    private static int compare(Path file) {
+        Chain chain = loadOrExplain(file);
+        if (chain == null) {
+            return INVALID;
+        }
+        Collected data;
+        try {
+            data = JSON.readValue(System.in, Collected.class);
+        } catch (JacksonException ex) {
+            LOG.error("dati dell'esecuzione non leggibili: {}", ex.getOriginalMessage());
+            return INVALID;
+        }
+        // un campo dimenticato non deve diventare "nessun allarme"
+        if (data == null || data.ip() == null || data.complete() == null || data.eventsFromRunner() == null
+                || data.alarms() == null || data.alarms().stream().anyMatch(a -> a.events() == null)) {
+            LOG.error("dati dell'esecuzione incompleti: servono ip, raccolta_completa, eventi_dal_runner e allarmi");
+            return INVALID;
+        }
+        Verdict verdict = Comparison.of(chain, data);
+        printJson(verdict);
+        if (Verdict.PASSED.equals(verdict.result())) {
+            LOG.info("catena {}: atteso e rilevato coincidono", chain.scenarioId());
+            return OK;
+        }
+        LOG.error("catena {}: atteso e rilevato NON coincidono:\n  - {}", chain.scenarioId(),
+                String.join("\n  - ", verdict.problems()));
+        return MISMATCH;
+    }
+
+    /** Sempre UTF-8: la codifica di stdout dipende dalla lingua del sistema, e nel container è ASCII. */
+    private static void printJson(Object value) {
+        byte[] line = (JSON.writeValueAsString(value) + "\n").getBytes(StandardCharsets.UTF_8);
+        System.out.write(line, 0, line.length);
+        System.out.flush();
+    }
+
+    /** La catena, oppure null dopo aver scritto nei log perché non va bene. */
+    private static Chain loadOrExplain(Path file) {
+        try {
+            return new ChainLoader().load(file);
+        } catch (InvalidChainException ex) {
+            LOG.error(ex.getMessage());
+        } catch (IOException ex) {
+            LOG.error("{}: file non leggibile ({})", file, ex.toString());
+        }
+        return null;
     }
 }
