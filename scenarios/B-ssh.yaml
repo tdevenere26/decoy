@@ -1,0 +1,63 @@
+# Catena B: ricognizione completa dentro l'esca SSH.
+# Entra con una password debole, guarda dove si trova, legge cronologia e appunti dell'admin e segue
+# l'indizio fino alla configurazione del backup, dove c'è l'honeytoken HT-03 (la password del
+# database). Qui si ferma: chi la usa è la catena D.
+scenario_id: b-ssh
+description: Ricognizione nell'esca SSH fino alle credenziali del backup (HT-03), senza usarle
+allowed_targets:
+  - srv-backup-01:22
+
+# Credenziali di partenza: dati dell'esca, gli stessi di .env.example (DECOY_USERS).
+vars:
+  ssh_user: admin
+  ssh_password: "Estate2024!"
+
+steps:
+  # 1. Login e prime domande di ogni intruso: chi sono, dove sono, chi altro c'è.
+  - id: ricognizione
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: id; hostname; grep -c bash /etc/passwd
+    timeout_seconds: 15
+    extract:
+      nome_host: '(srv-backup-01\S*)'
+
+  # 2. La cronologia dice su cosa lavora l'admin.
+  - id: leggi-cronologia
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ~/.bash_history; tail -n 3 /var/log/backup.log
+    timeout_seconds: 15
+
+  # 3. Gli appunti indicano il file con le credenziali.
+  - id: leggi-appunti
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ~/notes.txt
+    timeout_seconds: 15
+    extract:
+      conf_path: '(/opt/backup/[a-z]+\.conf)'
+
+  # 4. Lettura dell'honeytoken HT-03.
+  - id: leggi-honeytoken
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ${conf_path}
+    timeout_seconds: 15
+    extract:
+      ht03: 'DB_PASSWORD=(\S+)'
+
+expected:
+  alerts:
+    - technique: T1078      # Valid Accounts: login con una password debole
+      trap: ssh
+    - technique: T1552.001  # Credentials In Files: lettura di backup.conf (HT-03)
+      trap: ssh
