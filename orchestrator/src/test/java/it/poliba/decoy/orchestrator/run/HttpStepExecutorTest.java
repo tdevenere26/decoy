@@ -2,6 +2,7 @@ package it.poliba.decoy.orchestrator.run;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -10,8 +11,13 @@ import it.poliba.decoy.orchestrator.chain.Step;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +31,8 @@ class HttpStepExecutorTest {
 
     private HttpServer server;
     private HttpStepExecutor executor;
+    private ExecutorService serverThreads;
+    private final CountDownLatch clientClosed = new CountDownLatch(1);
 
     @BeforeEach
     void start() throws IOException {
@@ -67,6 +75,39 @@ class HttpStepExecutorTest {
             reply(ex, 200, "tardi");
         });
 
+        // Intestazioni subito, poi un byte ogni 100 ms per 20 s: più lento del timeout dello step.
+        server.createContext("/goccia", ex -> {
+            ex.sendResponseHeaders(200, 0);
+            for (int i = 0; i < 200; i++) {
+                ex.getResponseBody().write('x');
+                ex.getResponseBody().flush();
+                pause(100);
+            }
+            ex.close();
+        });
+
+        // Corpo senza fine: 64 KiB ogni 20 ms (circa 3 MiB al secondo) finché il client non chiude.
+        server.createContext("/infinito", ex -> {
+            ex.sendResponseHeaders(200, 0);
+            byte[] block = new byte[64 * 1024];
+            try {
+                while (true) {
+                    ex.getResponseBody().write(block);
+                    ex.getResponseBody().flush();
+                    pause(20);
+                }
+            } catch (IOException closed) {
+                clientClosed.countDown();
+            }
+        });
+
+        // /grande?N: un corpo di N byte.
+        server.createContext("/grande", ex ->
+                reply(ex, 200, "x".repeat(Integer.parseInt(ex.getRequestURI().getQuery().replace("n=", "")))));
+
+
+        serverThreads = Executors.newCachedThreadPool();
+        server.setExecutor(serverThreads); // un esercizio lento non blocca gli altri
         server.start();
         executor = new HttpStepExecutor();
     }
@@ -75,6 +116,7 @@ class HttpStepExecutorTest {
     void stop() {
         executor.close();
         server.stop(0);
+        serverThreads.shutdownNow();
     }
 
     private String target() {
@@ -123,6 +165,47 @@ class HttpStepExecutorTest {
         assertTrue(ex.getMessage().startsWith("HTTP non riuscito"), ex.getMessage());
     }
 
+    @Test
+    void unCorpoPiuLentoDelTimeoutEUnFallimentoEntroLaScadenza() {
+        StepFailedException ex = assertTimeoutPreemptively(Duration.ofSeconds(4), () ->
+                assertThrows(StepFailedException.class,
+                        () -> executor.execute(http("goccia", "GET", "/goccia", Map.of(), 200, 1), Map.of())));
+
+        assertEquals("HTTP non riuscito: tempo scaduto (1 s)", ex.getMessage());
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> executor.close(), "close() non deve aspettare il server");
+    }
+
+    @Test
+    void unCorpoSenzaFineSiFermaAlLimiteEChiudeLaConnessione() {
+        StepFailedException ex = assertTimeoutPreemptively(Duration.ofSeconds(8), () ->
+                assertThrows(StepFailedException.class,
+                        () -> executor.execute(http("infinito", "GET", "/infinito", Map.of(), 200, 6), Map.of())));
+
+        assertEquals("HTTP non riuscito: corpo della risposta oltre 1048576 byte", ex.getMessage());
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> assertTrue(clientClosed.await(3, TimeUnit.SECONDS)),
+                "la connessione deve essere chiusa: il server se ne accorge scrivendo");
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> executor.close());
+    }
+
+    @Test
+    void unCorpoDiEsattamenteUnMebibyteEAccettato() throws Exception {
+        String body = executor.execute(get("/grande", Map.of("n", "1048576")), Map.of());
+
+        assertEquals(1048576, body.length());
+    }
+
+    @Test
+    void unByteOltreIlLimiteFaFallireLoStep() {
+        StepFailedException ex = assertThrows(StepFailedException.class,
+                () -> executor.execute(get("/grande", Map.of("n", "1048577")), Map.of()));
+
+        assertEquals("HTTP non riuscito: corpo della risposta oltre 1048576 byte", ex.getMessage());
+    }
+
+    private Step.Http get(String path, Map<String, String> query) {
+        return new Step.Http("g", "http", target(), "GET", path, query, Map.of(), 200, 10, Map.of());
+    }
+
     // --- piccoli aiuti per il server finto ---
 
     private static String header(HttpExchange ex, String name) {
@@ -143,6 +226,14 @@ class HttpStepExecutorTest {
             }
         }
         return out;
+    }
+
+    private static void pause(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void reply(HttpExchange ex, int status, String body) throws IOException {

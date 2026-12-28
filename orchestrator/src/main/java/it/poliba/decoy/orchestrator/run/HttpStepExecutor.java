@@ -2,7 +2,6 @@ package it.poliba.decoy.orchestrator.run;
 
 import it.poliba.decoy.orchestrator.chain.Step;
 import it.poliba.decoy.orchestrator.chain.Template;
-import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
@@ -11,10 +10,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,6 +33,9 @@ final class HttpStepExecutor {
 
     private static final Logger LOG = LoggerFactory.getLogger(HttpStepExecutor.class);
 
+    /** Le pagine delle esche sono di pochi KiB: 1 MiB basta e protegge la memoria del runner. */
+    static final int MAX_BODY_BYTES = 1024 * 1024;
+
     private final HttpClient client = HttpClient.newBuilder()
             .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -41,8 +47,7 @@ final class HttpStepExecutor {
                 + queryString(step.query(), values);
         LOG.info("[{}] {} {}", step.id(), step.method(), url);
 
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(step.timeoutSeconds()));
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url));
         if (step.method().equals("POST")) {
             b.header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(formBody(step.form(), values)));
@@ -50,21 +55,47 @@ final class HttpStepExecutor {
             b.GET();
         }
 
-        HttpResponse<String> response;
-        try {
-            response = client.send(b.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (IOException ex) {
-            String msg = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-            throw new StepFailedException("HTTP non riuscito: " + msg, ex);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new StepFailedException("HTTP interrotto", ex);
-        }
+        HttpResponse<String> response = send(b.build(), step.timeoutSeconds());
         if (response.statusCode() != step.expectedStatus()) {
             throw new StepFailedException("atteso stato HTTP " + step.expectedStatus()
                     + ", ricevuto " + response.statusCode());
         }
         return response.body();
+    }
+
+    /**
+     * Una scadenza sola per connessione, intestazioni e corpo. Il timeout di {@link HttpRequest}
+     * non basta: si ferma alle intestazioni, e un corpo mandato una goccia alla volta terrebbe la
+     * catena bloccata per sempre.
+     */
+    private HttpResponse<String> send(HttpRequest request, int timeoutSeconds) throws StepFailedException {
+        AtomicReference<LimitedBody> receiving = new AtomicReference<>();
+        CompletableFuture<HttpResponse<String>> exchange = client.sendAsync(request, info -> {
+            LimitedBody body = new LimitedBody(info, MAX_BODY_BYTES);
+            receiving.set(body);
+            return body;
+        });
+        try {
+            return exchange.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException ex) {
+            abort(exchange, receiving.get());
+            throw new StepFailedException("HTTP non riuscito: tempo scaduto (" + timeoutSeconds + " s)", ex);
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            String msg = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+            throw new StepFailedException("HTTP non riuscito: " + msg, cause);
+        } catch (InterruptedException ex) {
+            abort(exchange, receiving.get());
+            Thread.currentThread().interrupt();
+            throw new StepFailedException("HTTP non riuscito: interrotto", ex);
+        }
+    }
+
+    private static void abort(CompletableFuture<?> exchange, LimitedBody body) {
+        exchange.cancel(true);
+        if (body != null) {
+            body.cancel();
+        }
     }
 
     private static String queryString(Map<String, String> query, Map<String, String> values) {
@@ -91,7 +122,8 @@ final class HttpStepExecutor {
         return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
+    /** Subito: {@code client.close()} aspetterebbe la fine di ogni richiesta ancora aperta. */
     void close() {
-        client.close();
+        client.shutdownNow();
     }
 }
