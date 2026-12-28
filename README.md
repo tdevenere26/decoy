@@ -81,4 +81,5 @@ Un file in `.github/workflows/` per responsabile:
 
 Ogni prova ha un progetto Compose e una sottorete propri, così si possono lanciare insieme:
 laboratorio `10.89.0.0/29`, `ssh-recording` `.1`, catene `.2`, hardening `.3`, `web-db` `.4`,
-`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`, `raccolta-eventi` `.8`, `runner-confinato` (Roberta) `.9`, `correlazione` `.10`.
+`git-pipeline` `.5`, confinamento in CI `.6`, `ssh-honeytoken` `.7`, `raccolta-eventi` `.8`, `runner-confinato` (Roberta) `.9`, `correlazione` `.10`,
+`dashboard` `.11`. La rete delle esche nelle catene usa `10.89.32.0/24`.
