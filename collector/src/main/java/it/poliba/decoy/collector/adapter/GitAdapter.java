@@ -38,8 +38,10 @@ public class GitAdapter implements LogAdapter {
             "^(\\S+) \\S+ (\\S+) \\[([^\\]]+)\\] \"(\\S+) (\\S+) [^\"]*\" (\\d{3}) (\\S+) \"(.*)\" \"(.*)\"$");
     private static final Pattern GIT_HTTP = Pattern.compile(
             "^/([^/]+)/([^/]+?)(?:\\.git)?/(info/refs|git-upload-pack|git-receive-pack)$");
+    // I millisecondi (ACCESS_LOG_TEMPLATE in traps/git/Dockerfile) servono a mettere in ordine gli
+    // eventi di esche diverse nello stesso secondo. Le righe scritte prima non li hanno.
     private static final DateTimeFormatter TIME =
-            DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
+            DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss[.SSS] Z", Locale.ENGLISH);
     private static final int MAX_PATH = 2000;
 
     @Override
