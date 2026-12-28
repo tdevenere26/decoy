@@ -1,6 +1,8 @@
 package it.poliba.decoy.collector;
 
+import it.poliba.decoy.collector.integrity.EventChain;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,20 +13,24 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>Corrispondenza dei campi: timestamp -> timestamp_, payload -> details,
  * honeytoken.token_id -> honeytoken_id; gli altri hanno lo stesso nome. È la stessa di
- * tests/collector/inserisci-evento.sql.
+ * tests/collector/inserisci-evento.sql. Ogni evento si aggancia alla catena d'integrità (RS6).
  */
 @Component
 public class EventStore {
 
     private final JdbcClient db;
 
-    public EventStore(JdbcClient db) {
+    private final EventChain chain;
+
+    public EventStore(JdbcClient db, EventChain chain) {
         this.db = db;
+        this.chain = chain;
     }
 
     /** true se l'evento è nuovo, false se un evento con lo stesso event_id c'era già. */
     @Transactional
     public boolean insert(JsonNode e) {
+        chain.lock(); // prima dell'INSERT: l'ordine di seq deve essere quello della catena
         String sessionId = text(e, "session_id");
         OffsetDateTime ts = OffsetDateTime.parse(e.get("timestamp").asString());
         JsonNode fp = e.get("fingerprint");
@@ -40,19 +46,23 @@ public class EventStore {
         }
         JsonNode ht = e.get("honeytoken");
         JsonNode payload = e.get("payload");
-        int n = db.sql("""
+        Optional<Inserted> row = db.sql("""
                 INSERT INTO events(event_id, timestamp_, trap_id, trap_type, event_type, source_ip, session_id,
                                    honeytoken_id, chain_run_id, mitre_technique, fingerprint, details)
                 VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
-                ON CONFLICT (event_id) DO NOTHING""")
+                ON CONFLICT (event_id) DO NOTHING RETURNING seq, """ + EventChain.CANONICAL)
                 .params(text(e, "event_id"), ts, text(e, "trap_id"), text(e, "trap_type"),
                         text(e, "event_type"), text(e, "source_ip"), sessionId,
                         ht == null || ht.isNull() ? null : text(ht, "token_id"),
                         text(e, "chain_run_id"), text(e, "mitre_technique"),
                         fp == null || fp.isNull() ? null : fp.toString(),
                         payload == null || payload.isNull() ? "{}" : payload.toString())
-                .update();
-        return n == 1;
+                .query((rs, i) -> new Inserted(rs.getLong(1), rs.getString(2))).optional();
+        row.ifPresent(r -> chain.append(r.seq(), r.canonical()));
+        return row.isPresent();
+    }
+
+    private record Inserted(long seq, String canonical) {
     }
 
     /** Ultimo evento ricevuto dalla trappola: dice che la sorgente è viva. */

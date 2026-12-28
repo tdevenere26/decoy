@@ -77,15 +77,13 @@ steps:
     query: SELECT count(*) FROM clienti
     timeout_seconds: 15
 
-# Allarmi attesi (confermare con Libera i nomi delle tecniche):
-#   T1190 Exploit Public-Facing Application (SQL injection sul pannello web)
-#   T1552.001 Credentials In Files (HT-01 nel documento)
-#   T1078 Valid Accounts (accesso al database con le credenziali trovate)
 expected:
   alerts:
-    - technique: T1190
+    - technique: T1078      # Valid Accounts: login con l'account debole, poi come admin
       trap: web
-    - technique: T1552.001
+    - technique: T1190      # Exploit Public-Facing Application: SQL injection sul pannello
       trap: web
-    - technique: T1078
+    - technique: T1552.001  # Credentials In Files: HT-01 nel documento
+      trap: web
+    - technique: T1078      # Valid Accounts: uso di HT-01 sul database
       trap: db

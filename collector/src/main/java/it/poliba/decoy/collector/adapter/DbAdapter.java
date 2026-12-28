@@ -16,7 +16,8 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <ul>
  *   <li>"connection authorized" con il ruolo di un honeytoken: {@code honeytoken_used};
- *   <li>"connection authorized" con un altro ruolo: {@code db_connection};
+ *   <li>"connection authorized" con un altro ruolo, o con un honeytoken revocato (scritto in
+ *       {@code honeytoken_revoked}): {@code db_connection};
  *   <li>autenticazione fallita (FATAL 28P01, ruolo inesistente 28000): {@code login_attempt}.
  * </ul>
  * "connection authorized" lo scrive PostgreSQL solo DOPO un login riuscito: un attaccante che
@@ -65,6 +66,13 @@ public class DbAdapter implements LogAdapter {
         }
 
         String tokenId = authorized && role != null ? honeytokenRoles.get(role) : null;
+        // un token revocato (o tolto dal catalogo) non è più un honeytoken, ma chi è entrato con quella
+        // password resta un fatto da registrare
+        String location = tokenId == null ? null : catalog.location(tokenId).orElse(null);
+        String revokedId = location == null ? tokenId : null;
+        if (location == null) {
+            tokenId = null;
+        }
         String eventType = failed ? "login_attempt" : tokenId != null ? "honeytoken_used" : "db_connection";
         ObjectNode e = Events.event(timestamp(Events.text(n, "timestamp")), eventType, host);
         String pgSession = Events.optText(n, "session_id");
@@ -72,8 +80,6 @@ public class DbAdapter implements LogAdapter {
             e.put("session_id", "db-" + pgSession);
         }
         if (tokenId != null) {
-            String location = catalog.location(tokenId)
-                    .orElseThrow(() -> new BadLineException("honeytoken non nel catalogo: " + tokenId));
             ObjectNode ht = e.putObject("honeytoken");
             ht.put("token_id", tokenId);
             ht.put("location", location);
@@ -83,6 +89,9 @@ public class DbAdapter implements LogAdapter {
         payload.put("database", Events.optText(n, "dbname"));
         payload.put("role", role);
         payload.put("authenticated", authorized);
+        if (revokedId != null) {
+            payload.put("honeytoken_revoked", revokedId);
+        }
         if (failed) {
             payload.put("state_code", Events.optText(n, "state_code"));
         }

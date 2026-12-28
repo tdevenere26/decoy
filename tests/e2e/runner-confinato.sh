@@ -15,6 +15,7 @@
 #
 # Gira in un progetto Compose SEPARATO ("decoy-runner-confinato", sottorete propria): non tocca il
 # laboratorio (10.89.0.0/29), le prove di Teodora (10.89.1.0/29) né le catene (10.89.2.0/29).
+# Le variabili arrivano tutte da .env.example (--env-file), senza elencarle qui.
 #
 # Uso (serve Docker):  bash tests/e2e/runner-confinato.sh
 # Esito: exit 0 = tutto come atteso, 1 = un vincolo non regge, 2 = prova non valida.
@@ -49,36 +50,43 @@ rc_of() { if "$@" >/dev/null 2>&1; then return 0; else return 1; fi; }
 tcp_from_attacker() { dc run --rm -T attacker bash -c "timeout 5 bash -c 'exec 3<>/dev/tcp/$1/$2'"; }
 dns_from_attacker() { dc run --rm -T attacker bash -c "getent hosts $1"; }
 
-echo "== Sezione A - configurazione del servizio orchestrator (docker compose config)"
-if dc config --format json 2>/dev/null | python3 -I -c '
+# Legge da stdin la configurazione effettiva (JSON) ed elenca ciò che non va.
+check_config() {
+  python3 -I -c '
 import sys, json
 d = json.load(sys.stdin)
 svc = d["services"]
 o = svc["orchestrator"]
+net = d["networks"]["decoy-net"]
 problems = []
 if list(o.get("networks", {}).keys()) != ["decoy-net"]:
-    problems.append("orchestrator non e'"'"' solo su decoy-net: %s" % list(o.get("networks", {}).keys()))
+    problems.append("orchestrator non sta solo su decoy-net: %s" % list(o.get("networks", {}).keys()))
 if o.get("volumes"):
     problems.append("orchestrator ha volumi/bind: %s" % o.get("volumes"))
 if o.get("read_only") is not True:
-    problems.append("orchestrator non e'"'"' read_only")
+    problems.append("orchestrator non ha read_only")
 # nessun riferimento al socket Docker in tutta la definizione del servizio
 if "docker.sock" in json.dumps(o):
     problems.append("orchestrator fa riferimento a docker.sock")
 # equivalenza di posizione: attacker (sonda) e orchestrator sulla STESSA unica rete
 if list(svc["attacker"].get("networks", {}).keys()) != ["decoy-net"]:
-    problems.append("attacker non e'"'"' solo su decoy-net: la sonda non sarebbe equivalente")
-if d["networks"]["decoy-net"].get("internal") is not True:
-    problems.append("decoy-net non e'"'"' internal")
+    problems.append("attacker non sta solo su decoy-net: la sonda non sarebbe equivalente")
+if net.get("internal") is not True:
+    problems.append("decoy-net non ha internal: true")
+if net.get("driver_opts", {}).get("com.docker.network.bridge.gateway_mode_ipv4") != "isolated":
+    problems.append("decoy-net non ha gateway_mode_ipv4: isolated")
 if problems:
     print("; ".join(problems), file=sys.stderr)
     sys.exit(1)
-'; then
-  record "orchestrator solo su decoy-net, no bind, no sock, read_only" raggiunto 0
-  record "attacker equivalente (solo decoy-net) e decoy-net internal" raggiunto 0
-else
-  record "configurazione del runner conforme" raggiunto 1
-fi
+'
+}
+
+echo "== Sezione A - configurazione del servizio orchestrator (docker compose config)"
+dc config --format json 2>/dev/null | check_config
+record "configurazione: runner e sonda solo su decoy-net, isolata; no bind, no sock" raggiunto $?
+# chains.sh aggiunge compose.chains.yaml (indirizzi fissi): non deve allentare nessun vincolo
+dc -f docker-compose.yml -f tests/e2e/compose.chains.yaml config --format json 2>/dev/null | check_config
+record "la stessa con tests/e2e/compose.chains.yaml" raggiunto $?
 
 echo "== Sezione B - nessun socket Docker dentro il container del runner"
 rc_of dc run --rm --entrypoint sh orchestrator -c 'test -e /var/run/docker.sock'

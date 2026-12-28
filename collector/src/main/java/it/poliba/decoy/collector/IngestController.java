@@ -29,7 +29,10 @@ import tools.jackson.databind.json.JsonMapper;
  *       siano nel database: un 401 in quel momento farebbe scartare a Fluent Bit righe buone, mentre
  *       un 503 gliele fa rimandare;
  *   <li>token mancante o sconosciuto: 401, il corpo non viene nemmeno letto;
- *   <li>corpo oltre il limite o troppe righe: 413 (politica di rifiuto contro il sovraccarico);
+ *   <li>sorgente oltre la sua soglia di righe al secondo: 429 ({@link SourceThrottle}). Fluent Bit
+ *       tiene le righe e le rimanda;
+ *   <li>corpo oltre il limite o troppe righe: 413. Fluent Bit scarta le righe rifiutate con 413:
+ *       i limiti stanno ben sopra i blocchi che invia (circa 2 MB), servono solo contro altri client;
  *   <li>corpo che non è un array JSON: 400;
  *   <li>altrimenti 200 con il conteggio riga per riga ({@link IngestResult}). Le righe sbagliate
  *       sono contate come respinte ma non fanno fallire la richiesta: Fluent Bit ripeterebbe
@@ -44,13 +47,16 @@ public class IngestController {
 
     private final TokenRegistry tokens;
     private final IngestService ingest;
+    private final SourceThrottle throttle;
     private final int maxBodyBytes;
     private final int maxRecords;
     private volatile boolean ready;
 
-    public IngestController(TokenRegistry tokens, IngestService ingest, CollectorProperties props) {
+    public IngestController(TokenRegistry tokens, IngestService ingest, CollectorProperties props,
+            SourceThrottle throttle) {
         this.tokens = tokens;
         this.ingest = ingest;
+        this.throttle = throttle;
         this.maxBodyBytes = props.maxBodyBytes();
         this.maxRecords = props.maxRecords();
     }
@@ -75,6 +81,12 @@ public class IngestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                     .body(error("token mancante o non valido"));
+        }
+        int wait = throttle.waitSeconds(source.get().trapId());
+        if (wait > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(wait))
+                    .body(error("troppe righe da questa sorgente: riprovare tra " + wait + " secondi"));
         }
         if (request.getContentLengthLong() > maxBodyBytes) {
             return tooLarge();
@@ -104,6 +116,7 @@ public class IngestController {
             JsonNode log = record.get("log");
             lines.add(log != null && log.isString() ? log.asString() : null);
         }
+        throttle.charge(source.get().trapId(), lines.size());
         return ResponseEntity.ok(ingest.ingest(source.get(), lines));
     }
 

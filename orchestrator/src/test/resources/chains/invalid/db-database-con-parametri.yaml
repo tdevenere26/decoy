@@ -1,0 +1,15 @@
+# Il nome del database finisce nell'indirizzo JDBC: con un "?" si aggiungerebbero opzioni al driver.
+scenario_id: database-con-parametri
+description: Nome del database con opzioni del driver
+allowed_targets: ["db-prod.internal:5432"]
+steps:
+  - id: uno
+    type: db
+    target: db-prod.internal:5432
+    user: backup
+    password: x
+    database: gestionale?socketFactory=org.esempio.Classe
+    query: SELECT 1
+    timeout_seconds: 5
+expected:
+  alerts: []

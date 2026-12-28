@@ -2,6 +2,8 @@ package it.poliba.decoy.orchestrator.chain;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -37,12 +39,21 @@ public sealed interface Step permits Step.Ssh, Step.Http, Step.Db {
     /** I testi che possono contenere ${variabile}, per il controllo di {@link ChainRules}. */
     Iterable<String> variableTexts();
 
+    /**
+     * Copia non modificabile nell'ordine dello YAML; null diventa una mappa vuota. {@code Map.copyOf}
+     * cambia ordine a ogni avvio di Java: i parametri di una richiesta partirebbero ogni volta in un
+     * ordine diverso.
+     */
+    static Map<String, String> ordered(Map<String, String> map) {
+        return map == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(map));
+    }
+
     /** Step SSH: esegue un comando con login a password. */
     record Ssh(String id, String type, String target, String user, String password,
             String command, int timeoutSeconds, Map<String, String> extract) implements Step {
 
         public Ssh {
-            extract = extract == null ? Map.of() : Map.copyOf(extract);
+            extract = ordered(extract);
         }
 
         @Override
@@ -57,9 +68,9 @@ public sealed interface Step permits Step.Ssh, Step.Http, Step.Db {
             int timeoutSeconds, Map<String, String> extract) implements Step {
 
         public Http {
-            query = query == null ? Map.of() : Map.copyOf(query);
-            form = form == null ? Map.of() : Map.copyOf(form);
-            extract = extract == null ? Map.of() : Map.copyOf(extract);
+            query = ordered(query);
+            form = ordered(form);
+            extract = ordered(extract);
         }
 
         @Override
@@ -78,7 +89,7 @@ public sealed interface Step permits Step.Ssh, Step.Http, Step.Db {
             implements Step {
 
         public Db {
-            extract = extract == null ? Map.of() : Map.copyOf(extract);
+            extract = ordered(extract);
         }
 
         @Override

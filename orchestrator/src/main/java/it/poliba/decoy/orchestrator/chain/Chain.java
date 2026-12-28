@@ -19,7 +19,7 @@ public record Chain(
         Expected expected) {
 
     public Chain {
-        vars = vars == null ? Map.of() : Map.copyOf(vars); // "vars" è facoltativo nello YAML
+        vars = Step.ordered(vars); // "vars" è facoltativo nello YAML
         allowedTargets = List.copyOf(allowedTargets);
         steps = List.copyOf(steps);
     }
