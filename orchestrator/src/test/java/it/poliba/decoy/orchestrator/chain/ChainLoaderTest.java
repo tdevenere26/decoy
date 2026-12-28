@@ -58,6 +58,7 @@ class ChainLoaderTest {
             tipo-sconosciuto.yaml       | /steps/0/type: deve essere il valore costante 'ssh'
             http-metodo-non-valido.yaml | /steps/0/method: non ha un valore nell'enumerazione
             db-campo-mancante.yaml      | proprietà richiesta 'database' non trovata
+            db-database-con-parametri.yaml | /steps/0/database: non corrisponde
             errore-di-battitura.yaml    | /steps/0: la proprietà 'timout_seconds' non è definita nello schema
             yaml-rotto.yaml             | YAML non leggibile
             vuoto.yaml                  | il file è vuoto
