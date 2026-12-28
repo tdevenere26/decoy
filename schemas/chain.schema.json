@@ -168,9 +168,9 @@
         "user": { "type": "string", "minLength": 1 },
         "password": { "type": "string", "minLength": 1 },
         "database": {
-          "description": "Nome del database a cui connettersi.",
+          "description": "Nome del database a cui connettersi. Finisce nell'indirizzo JDBC: niente ?, & o /, che aggiungerebbero opzioni al driver.",
           "type": "string",
-          "minLength": 1
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$"
         },
         "query": {
           "description": "La query SQL. Può contenere ${nome} delle variabili della catena.",

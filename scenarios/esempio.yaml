@@ -7,7 +7,6 @@ allowed_targets:
   - srv-backup-01:22
 
 # Credenziali di partenza: devono essere quelle di .env.example (DECOY_USERS).
-# Al passo 5 di Teodora arriveranno dagli honeytoken di Libera.
 vars:
   ssh_user: admin
   ssh_password: "Estate2024!"
@@ -33,7 +32,6 @@ steps:
     extract:
       db_host: 'DB_HOST=(\S+)'
 
-# Proposta da confermare con Libera: i nomi devono coincidere con la sua technique_map.
 expected:
   alerts:
     - technique: T1078      # Valid Accounts: login riuscito con credenziali trovate

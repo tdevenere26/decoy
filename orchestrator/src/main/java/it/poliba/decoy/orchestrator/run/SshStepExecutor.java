@@ -8,13 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.sshd.client.SshClient;
+import org.apache.sshd.client.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.client.channel.ChannelExec;
 import org.apache.sshd.client.channel.ClientChannelEvent;
+import org.apache.sshd.client.config.hosts.HostConfigEntryResolver;
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier;
 import org.apache.sshd.client.session.ClientSession;
+import org.apache.sshd.common.keyprovider.KeyIdentityProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +39,11 @@ final class SshStepExecutor implements AutoCloseable {
         // di laboratorio su una rete interna (allowed_targets). Le esche rigenerano le chiavi a ogni
         // reset, quindi un controllo "known_hosts" fallirebbe a ogni catena senza proteggere nulla.
         client.setServerKeyVerifier(AcceptAllServerKeyVerifier.INSTANCE);
+        // Solo la password scritta nella catena. Senza queste righe la libreria offrirebbe al server le
+        // chiavi di ~/.ssh e seguirebbe ~/.ssh/config, dove un "HostName" porta fuori da allowed_targets.
+        client.setKeyIdentityProvider(KeyIdentityProvider.EMPTY_KEYS_PROVIDER);
+        client.setHostConfigEntryResolver(HostConfigEntryResolver.EMPTY);
+        client.setUserAuthFactories(List.of(UserAuthPasswordFactory.INSTANCE));
         client.start();
     }
 
@@ -43,7 +52,8 @@ final class SshStepExecutor implements AutoCloseable {
         String user = Template.render(step.user(), values);
         String command = Template.render(step.command(), values);
         String password = Template.render(step.password(), values);
-        LOG.info("[{}] {}@{}:{} $ {}", step.id(), user, t.host(), t.port(), command);
+        // il testo della catena, con ${nome}: tra i valori ci sono password trovate negli step prima
+        LOG.info("[{}] {}@{}:{} $ {}", step.id(), step.user(), t.host(), t.port(), step.command());
 
         Duration timeout = Duration.ofSeconds(step.timeoutSeconds());
         Instant deadline = Instant.now().plus(timeout); // un solo tempo per tutto lo step
