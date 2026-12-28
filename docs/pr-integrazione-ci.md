@@ -7,7 +7,7 @@ di Arianna.
 | Job | Errore su `main` | Correzione |
 |---|---|---|
 | `dashboard` | `ENOENT ... dashboard/package.json` | dashboard di `arianna/base`; `tsconfing.json` → `tsconfig.json`; vitest 5.1.2; primo test (`Replay.test.tsx`); `package-lock.json` |
-| `dipendenze` | `Could not find the selected project in the reactor: api` | `<module>api</module>` nel pom padre; chiave NVD letta da `NVD_API_KEY` (`-DnvdApiKeyEnvironmentVariable`) |
+| `dipendenze` | `Could not find the selected project in the reactor: api` | `<module>api</module>` nel pom padre; chiave NVD letta da `NVD_API_KEY` (`-DnvdApiKeyEnvironmentVariable`); analizzatore Sonatype OSS Index spento (`-DossindexAnalyzerEnabled=false`): senza account risponde 401 e l'analisi fallisce (visto nella prima esecuzione di questa PR) |
 | `segreti` | `Resource not accessible by integration`, 403 | `pull-requests: read` solo per il job `segreti` |
 
 In più `StreamController` (`/api/stream`, SSE), che la dashboard già usa e che il test
