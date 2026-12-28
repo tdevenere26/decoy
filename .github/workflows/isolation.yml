@@ -92,9 +92,9 @@ jobs:
       - name: Costruzione delle immagini
         run: >-
           docker compose --progress plain --env-file .env.example --profile tools
-          build ssh-trap ssh-proxy db-trap web-panel git-trap attacker
-      # Senza .env lo script usa credenziali di prova. Prova completa: reti, socket Docker,
-      # Internet e host (su Linux anche ogni indirizzo della macchina).
+          build ssh-trap ssh-proxy db-trap web-panel git-trap attacker collector events-db log-shipper
+      # Senza .env lo script usa credenziali di prova. Prova completa: reti, raccolta degli
+      # eventi, socket Docker, Internet e host (su Linux anche ogni indirizzo della macchina).
       - name: Prova di confinamento
         run: bash tests/isolation/check.sh
       - name: Pubblica il report

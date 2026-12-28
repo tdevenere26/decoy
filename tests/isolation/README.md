@@ -9,17 +9,22 @@
 | attaccante (decoy-net) | rete `ssh-backend` (nome e IP) | No | rete solo proxy-esca | `check.sh` |
 | ssh-trap | ssh-proxy:22 | Sì (effetto collaterale) | stesse reti; il proxy rifiuta forwarding e subsystem | `check.sh` |
 | ssh-proxy | ssh-trap su `ssh-backend`:22 | Sì | inoltro delle sessioni | `check.sh` (controllo positivo), e2e |
-| ssh-proxy | mgmt-net (collettore) | Sì | invio eventi (blocco 3) | `check.sh` (controllo positivo) |
+| ssh-proxy | rete di gestione `mgmt-net` (nome e IP) | **No** | il proxy non si collega al collettore: scrive gli eventi sul volume `ssh-logs`, che Fluent Bit legge | `check.sh` |
 | attaccante (decoy-net) | pannello web `intranet.local:80` | Sì | esca web (passo 4) | `check.sh` (controllo positivo), e2e web-db |
 | attaccante (decoy-net) | database esca `db-prod.internal:5432` | Sì | esca DB (passo 7) | `check.sh` (controllo positivo), e2e web-db |
 | web-panel / db-trap | rete `ssh-backend` | No | rete solo proxy-esca SSH | `check.sh` |
-| ssh-trap / web-panel / db-trap / attaccante | mgmt-net (nome e IP) | No | separazione delle reti | `check.sh` |
+| ssh-trap / web-panel / db-trap / git-trap / attaccante | mgmt-net (nome e IP) | No | separazione delle reti | `check.sh` |
+| container temporaneo su `mgmt-net` | mgmt-canary:8080, collector:8080 | Sì | chi è autorizzato sulla rete di gestione | `check.sh` (controlli positivi) |
+| container temporaneo su `events-net` | events-db:5432 | Sì | rete solo collettore-database eventi | `check.sh` (controllo positivo) |
+| log-shipper | collettore | Sì | invio dei log come eventi (passo 8) | `check.sh` (eventi salvati nel database), e2e raccolta |
+| esche / proxy / attaccante | collettore (nome, IP su `mgmt-net` e su `events-net`), database eventi (nome e IP), nome `log-shipper` | No | la raccolta è fuori dalla portata dell'attaccante (RS3, RS7) | `check.sh` |
+| ogni servizio | reti e volumi con nome diversi da quelli previsti; un servizio nuovo non previsto | No | il confine di ogni servizio è scritto nella prova e confrontato con la configurazione effettiva e con i volumi montati nei container | `check.sh` |
 | ssh-trap / web-panel / db-trap | `/var/run/docker.sock` | No | darebbe il controllo dell'host | `check.sh` |
 | ssh-trap (anche root) | volume `recordings`, processo del proxy | No | registrazioni fuori dall'esca | `check.sh`, e2e punto 6 |
 | tutte le esche / attaccante | Internet (IP e DNS) | No | RS1 | `check.sh` (sul Mac) |
 | tutte le esche / attaccante | host (`host.docker.internal`; su Linux ogni indirizzo della macchina, porte 18080/22/2375/2376) | No | RS7 | `check.sh` (Mac e CI) |
-| dashboard (Arianna) | rete `ui-net`, non interna, per pubblicare la sua porta sul computer | Sì | nessuna esca né l'attaccante sono su `ui-net`; finché nessun servizio la usa, Compose non la crea | `docker compose config` |
-| host | indirizzo sulle reti `decoy-net`, `ssh-backend`, `mgmt-net` | No | reti `isolated`: senza, su Linux i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 | `check.sh` |
+| dashboard e API (Arianna) | definite nel file Compose aggiuntivo della dashboard, non ancora integrato | da concordare | reti e volumi vanno decisi insieme prima di aggiungerle alla prova | non ancora provato |
+| host | indirizzo sulle reti `decoy-net`, `ssh-backend`, `mgmt-net`, `events-net` | No | reti `isolated`: senza, su Linux i container raggiungono i servizi dell'host in ascolto su 0.0.0.0 | `check.sh` |
 | tutti i container del progetto | rotta di default (verso host o Internet) | No | reti `internal` (scopre una rete che smettesse di esserlo) | `check.sh` (con controllo positivo su una rete normale) |
 | attaccante via proxy | port forwarding TCP (locale e remoto), sftp | No | il proxy sta su più reti | `ProxyServerTest` |
 | attaccante via proxy | agent forwarding, X11 | No | rifiutati per configurazione (`setAgentFactory(null)`, `RejectAllForwardingFilter`) | prova manuale con client OpenSSH durante la revisione |
@@ -51,6 +56,11 @@ bash tests/isolation/check.sh       # scrive tests/isolation/report.md
 
 In CI (`.github/workflows/isolation.yml`, job `confinamento`) gira su Linux nel progetto
 `decoy-ci-iso` con la sottorete `10.89.6.0/29`; il report si scarica dagli artifact dell'esecuzione.
+
+La prova avvia anche collettore, database eventi e Fluent Bit (senza `.env` con valori di prova)
+e verifica prima che rispondano a chi è autorizzato: un servizio spento sembrerebbe "bloccato" senza
+dimostrare nulla. Fluent Bit non apre porte: per lui la prova è sul nome e sulla configurazione.
+La prova serve `python3` sul computer (legge la configurazione effettiva di Compose).
 
 Le reti sono `internal: true` e in più `gateway_mode_ipv4: isolated` (Docker Engine 28 o
 successivo). Con il solo `internal`, Docker dà all'host l'indirizzo `.1` di ogni rete e i
