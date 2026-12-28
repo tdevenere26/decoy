@@ -98,13 +98,15 @@ echo "== 6. Un root nell'esca non trova né altera la registrazione"
 H1=$($DC exec -T ssh-proxy sha256sum "$CAST" | cut -d' ' -f1)
 $DC exec -T -u root ssh-trap bash -c '
   test ! -e /recordings || exit 10
-  [ -z "$(find / -xdev -name "*.cast" 2>/dev/null)" ] || exit 11
+  [ -z "$(find / -xdev \( -name "*.cast" -o -name events.jsonl \) 2>/dev/null)" ] || exit 11
   pgrep -x java >/dev/null && exit 12
+  test ! -e /var/log/decoy/ssh || exit 13
+  ! grep -qE " /(recordings|var/log/decoy/ssh) " /proc/mounts || exit 14
   rm -rf /home/admin /var/log/* ; pkill -9 -u admin || true' \
-  || fail "il root nell'esca vede il volume, i file .cast o il processo del proxy (codice $?)"
+  || fail "il root nell'esca vede i volumi del proxy (registrazioni o eventi), i file .cast o il processo del proxy (codice $?)"
 H2=$($DC exec -T ssh-proxy sha256sum "$CAST" | cut -d' ' -f1)
 [[ "$H1" == "$H2" ]] || fail "la registrazione è cambiata dopo le azioni del root"
-ok "root nell'esca: nessun accesso al volume, al processo o ai file; sha256 invariato"
+ok "root nell'esca: nessun accesso ai volumi delle registrazioni e degli eventi, al processo o ai file; sha256 invariato"
 
 echo "== 7. Il comando exec viene registrato con il suo codice d'uscita"
 # si usa "deploy": la home di admin è stata cancellata dal root al punto 6
