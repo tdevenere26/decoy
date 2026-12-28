@@ -5,16 +5,35 @@
 # - l'API sta su events-net (dove c'è il database eventi) e su api-net (solo con la dashboard):
 #   NON sta su mgmt-net, quindi non raggiunge Fluent Bit né la canary di gestione;
 # - l'API legge il database eventi come api_ro, un ruolo di sola lettura che non vede i token
-#   delle trappole né il valore degli honeytoken (collector/db/02_api_ro.sh);
+#   delle trappole né il valore degli honeytoken; lo prepara api-db-role a ogni avvio
+#   (collector/db/ruoli/api-ro.sh), anche su un database eventi creato prima della dashboard;
 # - la dashboard sta su api-net e su ui-net, l'unica rete non interna, che serve a pubblicare la
 #   porta sul computer, solo su 127.0.0.1 (RS4: raggiungibile solo dalla macchina locale);
 # - nessuna esca né l'attaccante sono su api-net o ui-net;
 # - le registrazioni SSH sono montate nell'API in sola lettura.
 services:
-  events-db:
+  # Una tantum, prima dell'API: crea il ruolo api_ro se manca e ne riallinea password e permessi.
+  # Si collega al database eventi come il collettore (proprietario dello schema) e poi esce.
+  api-db-role:
+    image: decoy/events-db
+    user: postgres
+    entrypoint: ["/usr/local/bin/api-ro.sh"]
     environment:
-      # password del ruolo api_ro, creato al primo avvio del database eventi (volume vuoto)
+      PGHOST: events-db
+      PGUSER: collector
+      PGDATABASE: decoy_events
+      PGPASSWORD: ${EVENTS_DB_PASSWORD:-}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?imposta API_DB_PASSWORD nel .env}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp:size=8m]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 50
+    networks: [events-net]
+    depends_on: [events-db]
+    restart: "no"
 
   api:
     build:
@@ -36,7 +55,9 @@ services:
     mem_limit: 768m
     pids_limit: 200
     networks: [events-net, api-net]
-    depends_on: [events-db]
+    depends_on:
+      api-db-role:
+        condition: service_completed_successfully
 
   dashboard:
     build: dashboard

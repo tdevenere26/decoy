@@ -1,8 +1,10 @@
 package it.poliba.decoy.collector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import it.poliba.decoy.collector.integrity.ChainVerifier;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -14,9 +16,12 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -33,6 +38,7 @@ import tools.jackson.databind.node.ArrayNode;
  * del database eventi del laboratorio.
  */
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CollectorIntegrationTest {
 
@@ -59,6 +65,7 @@ class CollectorIntegrationTest {
         r.add("decoy.collector.tokens[git-01]", () -> GIT);
         r.add("decoy.collector.tokens[ssh-01]", () -> SSH);
         r.add("decoy.collector.max-records", () -> 200);
+        r.add("decoy.collector.max-body-bytes", () -> 1048576);
         // la correlazione ha i suoi test (CorrelationIntegrationTest): qui resta spenta, così non
         // modifica gli eventi mentre questi test li contano e li cancellano
         r.add("decoy.correlation.enabled", () -> false);
@@ -66,6 +73,7 @@ class CollectorIntegrationTest {
 
     @Value("${local.server.port}") int port;
     @Autowired JdbcClient db;
+    @Autowired IngestService ingest;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @BeforeEach
@@ -196,5 +204,131 @@ class CollectorIntegrationTest {
         assertEquals(413, post(WEB, body(many)).statusCode());
         assertEquals(413, post(WEB, "[" + " ".repeat(1_048_577) + "]").statusCode());
         assertEquals(0, count("true"));
+    }
+
+    @Test
+    void laLetturaDiUnHoneytokenRestaScrittaNellEvento() throws Exception {
+        post(WEB, body(lines("web-events.jsonl")));
+        post(GIT, body(lines("git-access.log")));
+        post(SSH, body(lines("ssh-events.jsonl")));
+        assertEquals(List.of("git-01 git_access HT-02 T1213.003", "ssh-01 ssh_session_state HT-03 T1552.001",
+                "web-01 page_view HT-01 T1552.001"), db.sql("""
+                SELECT trap_id || ' ' || event_type || ' ' || (details->>'honeytoken_read') || ' ' || mitre_technique
+                FROM events WHERE details ? 'honeytoken_read' ORDER BY 1""".replace(" ? 'h", " ?? 'h"))
+                .query(String.class).list());
+    }
+
+    @Test
+    void laLetturaDiUnTokenRevocatoNonConta() throws Exception {
+        db.sql("UPDATE honeytokens SET revoked = true WHERE honeytoken_id = 'HT-01'").update();
+        try {
+            post(WEB, body(lines("web-events.jsonl")));
+            assertEquals(0, count("details->>'honeytoken_read' IS NOT NULL OR mitre_technique = 'T1552.001'"));
+        } finally {
+            db.sql("UPDATE honeytokens SET revoked = false WHERE honeytoken_id = 'HT-01'").update();
+        }
+    }
+
+    @Test
+    void unTokenAggiuntoAlCatalogoVieneRiconosciutoSenzaToccareIlCodice() throws Exception {
+        db.sql("INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES ('HT-44', 'credenziale', 'web-01:/documenti/altro.txt')").update();
+        try {
+            post(WEB, body(List.of("{\"ts\":\"2026-12-23T10:00:00Z\",\"type\":\"web.download\",\"src_ip\":\"10.0.0.1\","
+                    + "\"details\":{\"nome\":\"altro.txt\",\"path\":\"/srv/documenti/altro.txt\",\"found\":true}}")));
+            assertEquals(1, count("details->>'honeytoken_read' = 'HT-44' AND mitre_technique = 'T1552.001'"));
+        } finally {
+            db.sql("DELETE FROM honeytokens WHERE honeytoken_id = 'HT-44'").update();
+        }
+    }
+
+    // --- il log del collettore e le righe ostili (RS17) ---
+
+    private static String webLine(String type, String srcIp, String details) {
+        return "{\"ts\":\"2026-12-23T10:00:00Z\",\"type\":\"" + type + "\",\"src_ip\":\"" + srcIp + "\",\"details\":" + details + "}";
+    }
+
+    @Test
+    void ilLogDelCollettoreNonRipeteIlContenutoDelleRigheRespinte(CapturedOutput out) throws Exception {
+        String segreto = "Estate2024-segreta";
+        List<String> righe = List.of(
+                "password=" + segreto + " non json",
+                webLine("web.logout", segreto, "{\"password\":\"" + segreto + "\"}"),
+                webLine("web." + segreto, "10.0.0.1", "{}"),
+                webLine("web.finto\\n2026-12-23 riga finta\\u001b[2J\\u202e", "10.0.0.1", "{}"),
+                "\n2026-12-23 riga finta \u001b[31m");
+        assertEquals(5, json(post(WEB, body(righe))).get("rejected").asInt());
+        String log = out.getAll();
+        assertEquals(5, log.split("riga di web-01 respinta", -1).length - 1, log);
+        assertFalse(log.contains(segreto), log);
+        assertFalse(log.contains("riga finta"), log);
+        assertFalse(log.contains("\u001b[2J") || log.contains("\u202e"), log);
+        assertTrue(log.contains("/source_ip"), log);                  // il motivo resta leggibile
+        assertTrue(log.contains("tipo di evento web sconosciuto"), log);
+    }
+
+    @Test
+    void ilCarattereNulNonBloccaLaRaccolta() throws Exception {
+        // PostgreSQL non accetta NUL né surrogati spaiati in un jsonb: senza neutralizzarli la richiesta
+        // darebbe 500 e Fluent Bit la ripeterebbe all'infinito, fermando la sorgente
+        String l = webLine("web.search", "10.0.0.1", "{\"q\":\"a\\u0000b\\ud800c\",\"\\u0000k\":[\"\\u0000\"]}");
+        String buona = webLine("web.logout", "10.0.0.2", "{}");
+        HttpResponse<String> r = post(WEB, body(List.of(l, buona)));
+        assertEquals(200, r.statusCode(), r.body());
+        assertEquals(2, json(r).get("accepted").asInt());
+        assertEquals(1, count("details->>'q' = 'a\uFFFDb\uFFFDc'"));
+    }
+
+    @Test
+    void unEventoCheIlDatabaseRifiutaNonFermaGliAltri() throws Exception {
+        db.sql("ALTER TABLE events ADD CONSTRAINT prova CHECK (source_ip <> '10.0.0.66')").update();
+        try {
+            HttpResponse<String> r = post(WEB, body(List.of(webLine("web.logout", "10.0.0.66", "{}"), webLine("web.logout", "10.0.0.2", "{}"))));
+            assertEquals("{\"accepted\":1,\"duplicates\":0,\"ignored\":0,\"rejected\":1}", r.body());
+        } finally {
+            db.sql("ALTER TABLE events DROP CONSTRAINT prova").update();
+        }
+    }
+
+    @Test
+    void unaRafficaComeQuelleDiFluentBitEntraTutta() throws Exception {
+        // Fluent Bit 5.2.2 riempie blocchi da circa 2 MB: misurate 10.615 righe in una richiesta. Con un
+        // 413 le scarterebbe tutte. Qui max-records è 200 per le altre prove: conta il valore vero.
+        java.util.Properties vere = new java.util.Properties();
+        try (InputStream in = getClass().getResourceAsStream("/application.properties")) {
+            vere.load(in);
+        }
+        assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-records")) >= 40_000);
+        assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-body-bytes")) >= 8 * 1024 * 1024);
+    }
+
+    @Test
+    void unEventoRifiutatoInMezzoATantiNonNeFaPerdereAltriEIlConteggioEGiusto() throws Exception {
+        db.sql("ALTER TABLE events ADD CONSTRAINT prova CHECK (source_ip <> '10.0.0.66')").update();
+        try {
+            List<String> righe = new java.util.ArrayList<>();
+            for (int i = 0; i < 199; i++) {
+                righe.add(webLine("web.logout", "10.0.0." + i, "{}")); // la 66 è rifiutata dal database
+            }
+            righe.add(righe.get(5));
+            assertEquals("{\"accepted\":198,\"duplicates\":1,\"ignored\":0,\"rejected\":1}", post(WEB, body(righe)).body());
+            assertEquals(198, count("true"));
+            assertEquals(List.of(), ChainVerifier.verify(EVENTS_DB.getJdbcUrl(), EVENTS_DB.getUsername(),
+                    EVENTS_DB.getPassword(), java.nio.file.Path.of("/non-esiste")).problems());
+        } finally {
+            db.sql("ALTER TABLE events DROP CONSTRAINT prova").update();
+        }
+    }
+
+    @Test
+    void misuraDiDiecimilaRigheInUnaRichiesta() {
+        List<String> righe = new java.util.ArrayList<>();
+        for (int i = 0; i < 10_000; i++) {
+            righe.add(webLine("web.login.failed", "10.0." + i / 250 + "." + i % 250, "{\"username\":\"admin\"}"));
+        }
+        long t = System.nanoTime();
+        assertEquals(10_000, ingest.ingest(new Source("web-01", "web"), righe).accepted());
+        double s = (System.nanoTime() - t) / 1e9;
+        System.out.printf("MISURA raccolta: 10000 righe in %.1f s, %.0f al secondo%n", s, 10_000 / s);
+        assertTrue(10_000 / s >= 50);
     }
 }

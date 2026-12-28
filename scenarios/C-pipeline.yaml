@@ -1,0 +1,84 @@
+# Catena C: dalla macchina di backup alla pipeline e al database (tre esche).
+# L'utente di servizio deploy ha la password di Git salvata in chiaro; con quella si entra nel server
+# Git, e nella cronologia della pipeline c'è un vecchio commit con la password del database
+# (honeytoken HT-02). Ogni passo parte dal runner: gli eventi hanno tutti il suo indirizzo.
+scenario_id: c-pipeline
+description: Da SSH al repository della pipeline, poi al database con HT-02
+allowed_targets:
+  - srv-backup-01:22
+  - git.corp.local:3000
+  - db-prod.internal:5432
+
+# Credenziali di partenza: dati dell'esca, gli stessi di .env.example (DECOY_USERS).
+vars:
+  ssh_user: deploy
+  ssh_password: d3pl0y-n1ght
+
+steps:
+  # 1. Le credenziali di Git, salvate da "credential.helper = store".
+  - id: leggi-credenziali-git
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ~/.git-credentials
+    timeout_seconds: 15
+    extract:
+      git_password: 'http://deploy:([^@]+)@git\.corp\.local'
+
+  # 2. Login dal sito di Gitea: riuscito risponde 303, con una password sbagliata resta 200.
+  - id: login-git
+    type: http
+    target: git.corp.local:3000
+    method: POST
+    path: /user/login
+    form:
+      user_name: deploy
+      password: ${git_password}
+    expected_status: 303
+    timeout_seconds: 15
+
+  # 3. La cronologia: interessa il commit PRIMA di "Sposto la password del DB nei secrets".
+  - id: cerca-vecchio-commit
+    type: http
+    target: git.corp.local:3000
+    method: GET
+    path: /infra/deploy-pipeline/commits/branch/main
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      commit: 'href="/infra/deploy-pipeline/commit/([0-9a-f]{40})"[^>]*>Pipeline di deploy notturno'
+
+  # 4. Lettura dell'honeytoken HT-02. Nella pagina la password è tra virgolette, scritte &#34;.
+  - id: leggi-honeytoken
+    type: http
+    target: git.corp.local:3000
+    method: GET
+    path: /infra/deploy-pipeline/commit/${commit}
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      ht02: 'PGPASSWORD</span>.*?&#34;([^&]+)&#34;'
+
+  # 5. Accesso al database come utente della pipeline.
+  - id: accesso-database
+    type: db
+    target: db-prod.internal:5432
+    user: ci_deploy
+    password: ${ht02}
+    database: gestionale
+    query: SELECT count(*) FROM ordini
+    timeout_seconds: 15
+    extract:
+      ordini: '^([1-9][0-9]*)$'
+
+expected:
+  alerts:
+    - technique: T1078      # Valid Accounts: login SSH come deploy
+      trap: ssh
+    - technique: T1078      # Valid Accounts: login su Gitea con la password trovata
+      trap: git
+    - technique: T1552.001  # Credentials In Files: la password nel vecchio commit (HT-02)
+      trap: git
+    - technique: T1078      # Valid Accounts: uso di HT-02 sul database
+      trap: db

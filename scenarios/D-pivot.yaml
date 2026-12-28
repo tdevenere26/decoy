@@ -1,0 +1,60 @@
+# Catena D: pivot. L'attaccante usa l'esca SSH come ponte verso il database.
+# Trova HT-03 in backup.conf e si collega al database DA DENTRO l'esca: il database vede l'indirizzo
+# dell'esca SSH, non quello del runner. L'allarme deve comunque essere uno solo e a nome del runner.
+scenario_id: d-pivot
+description: Pivot dall'esca SSH al database con HT-03
+# Il runner contatta solo l'esca SSH; il database è qui perché lo raggiunge il comando eseguito
+# nell'esca, e chi legge la catena deve sapere tutto ciò che tocca.
+allowed_targets:
+  - srv-backup-01:22
+  - db-prod.internal:5432
+
+# Credenziali di partenza: dati dell'esca, gli stessi di .env.example (DECOY_USERS).
+vars:
+  ssh_user: admin
+  ssh_password: "Estate2024!"
+
+steps:
+  - id: leggi-appunti
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ~/notes.txt
+    timeout_seconds: 15
+    extract:
+      conf_path: '(/opt/backup/[a-z]+\.conf)'
+
+  # Lettura dell'honeytoken HT-03, con tutto ciò che serve per usarlo.
+  - id: leggi-honeytoken
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat ${conf_path}
+    timeout_seconds: 15
+    extract:
+      db_host: 'DB_HOST=(\S+)'
+      db_name: 'DB_NAME=(\S+)'
+      db_user: 'DB_USER=(\S+)'
+      ht03: 'DB_PASSWORD=(\S+)'
+
+  # Il pivot: psql parte dall'esca. Legge le password degli utenti del pannello.
+  - id: database-dall-esca
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: PGPASSWORD='${ht03}' psql -h ${db_host} -U ${db_user} -d ${db_name} -tAc 'SELECT username, password FROM utenti_pannello'
+    timeout_seconds: 20
+    extract:
+      admin_pw: '(?m)^admin\|(\S+)$'
+
+expected:
+  alerts:
+    - technique: T1078      # Valid Accounts: login SSH
+      trap: ssh
+    - technique: T1552.001  # Credentials In Files: lettura di backup.conf (HT-03)
+      trap: ssh
+    - technique: T1078      # Valid Accounts: uso di HT-03 sul database, dall'esca SSH
+      trap: db

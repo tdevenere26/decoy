@@ -21,7 +21,7 @@ concurrency:
 jobs:
   chains:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20  # un container bloccato non tiene occupato il runner per 6 ore
+    timeout-minutes: 40  # nove immagini, otto catene con raccolta e ripristino; un container bloccato non tiene occupato il runner per 6 ore
     steps:
       # Le action sono fissate a un commit preciso: un tag (v7) può essere spostato da chi lo
       # controlla, un hash no. Il commento dice a quale versione corrisponde.
@@ -40,11 +40,19 @@ jobs:
       - name: Test dell'orchestratore
         run: ./mvnw -B -pl orchestrator -am verify
 
-      - name: Catene end-to-end nell'ambiente effimero
+      # Prima il confinamento del runner (RS9-RS11): se l'attaccante automatico non è chiuso nella
+      # rete delle esche, le catene non devono partire. Il jar è quello del passo precedente.
+      - name: Confinamento del runner
+        timeout-minutes: 10
+        run: bash tests/e2e/runner-confinato.sh
+
+      # Rosso anche quando le catene riescono ma gli allarmi non sono quelli attesi (RF14, RF15).
+      - name: Catene end-to-end e confronto degli allarmi
+        timeout-minutes: 25
         run: bash tests/e2e/chains.sh
 
-      # Misure CPU/RAM e riepilogo, anche (soprattutto) quando qualcosa è fallito.
-      - name: Pubblica misure e riepilogo
+      # Report delle catene, misure CPU/RAM e riepilogo, anche (soprattutto) quando qualcosa è fallito.
+      - name: Pubblica report, misure e riepilogo
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

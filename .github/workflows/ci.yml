@@ -52,14 +52,52 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with: { distribution: temurin, java-version: '21', cache: maven }
-      - run: >-
-          ./mvnw -B -DskipTests -pl common,collector,ssh-proxy,orchestrator,api -am
-          package org.owasp:dependency-check-maven:12.1.0:aggregate -DfailBuildOnCVSS=7
-          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY -DossindexAnalyzerEnabled=false
+      # Il database NVD (circa 450.000 vulnerabilità) si conserva tra un'esecuzione e l'altra: si
+      # scaricano solo gli aggiornamenti, non tutto da capo, e un NVD lento fa fallire meno spesso.
+      - name: Data di oggi (chiave della cache NVD)
+        id: oggi
+        run: echo "data=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: nvd-12.1.0-${{ steps.oggi.outputs.data }}
+          restore-keys: nvd-12.1.0-
+      - name: Analisi delle dipendenze
+        id: analisi
+        shell: bash
+        run: |
+          set -o pipefail
+          ./mvnw -B -DskipTests -pl common,collector,ssh-proxy,orchestrator,api -am \
+            package org.owasp:dependency-check-maven:12.1.0:aggregate -DfailBuildOnCVSS=7 \
+            -DnvdApiKeyEnvironmentVariable=NVD_API_KEY -DossindexAnalyzerEnabled=false \
+            2>&1 | tee dependency-check.log
         # La fonte delle vulnerabilità è il database NVD (chiave nel segreto NVD_API_KEY). Sonatype
         # OSS Index è spento: da quando chiede un account risponde 401 e fa fallire l'analisi.
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+      # A5: un job rosso deve dire perché. NVD irraggiungibile = errore di integrazione (si rilancia
+      # il job); una dipendenza con CVSS >= 7 = vulnerabilità vera (si aggiorna la dipendenza).
+      - name: Motivo del fallimento
+        if: failure() && steps.analisi.outcome == 'failure'
+        shell: bash
+        run: |
+          if grep -q -E 'Error updating the NVD Data|NVD Returned Status Code|Unable to continue dependency-check analysis' dependency-check.log; then
+            echo "::error title=Errore di integrazione (NVD)::Il database NVD non si è potuto aggiornare: nessuna analisi eseguita, non è una vulnerabilità. Rilanciare il job."
+            echo "### Errore di integrazione: NVD non raggiungibile, nessuna analisi eseguita" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q 'were identified with vulnerabilities' dependency-check.log; then
+            echo "::error title=Vulnerabilità (CVSS >= 7)::Almeno una dipendenza ha una vulnerabilità con CVSS >= 7: vedi il report dependency-check."
+            echo "### Vulnerabilità con CVSS >= 7: vedi l'artefatto dependency-check" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Build fallita::Il fallimento non viene da NVD né da una vulnerabilità: vedi il log del passo precedente."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: dependency-check
+          path: |
+            target/dependency-check-report.html
+            dependency-check.log
+          if-no-files-found: ignore
   segreti:
     runs-on: ubuntu-24.04
     # nelle pull request gitleaks-action legge l'elenco dei commit della PR: senza
