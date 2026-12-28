@@ -60,13 +60,18 @@ configurazione di ogni immagine.
 
 ## Cosa si registra e cosa no
 - **Esca SSH:** il proxy registra il flusso del terminale, cioè quello che l'attaccante vede e
-  scrive, con i tempi (decisione n. 1). Non lo divide in singoli comandi: con una shell vera
-  completamento, frecce e correzioni renderebbero l'elenco inaffidabile. Fa eccezione il comando
-  passato direttamente a `ssh` (`ssh utente@host comando`), che compare nell'evento.
+  scrive, con i tempi (decisione n. 1). Durante la sessione manda anche al collettore ogni riga
+  digitata e l'output (RF31); con il completamento da tastiera il testo completo è nell'output. La copia
+  fedele resta la registrazione.
 - **Password di login:** quelle provate sull'esca SSH e sul pannello non finiscono negli eventi né
-  nel log del database (RS17). Lo provano `ProxyServerTest` e `web-db.sh`.
-- **Limite:** una password digitata DENTRO la shell (per esempio a un `psql` o a un `sudo`) fa parte
-  del flusso e resta nella registrazione. Le registrazioni sono in un volume che le esche non
+  nel log del database (RS17). Lo provano `ProxyServerTest` e `web-db.sh`. Il login del pannello è
+  vulnerabile di proposito (RF27) e la password fa parte della query: per questo le query del pannello
+  non vanno nel log del database. Se la SQL injection è nel campo password, l'evento lo segnala senza
+  riportarne il testo.
+- **Conservazione (RS15):** `EVENTS_RETENTION` nel `.env` (per esempio `P90D`) vale per eventi, sessioni e
+  registrazioni. Di base non si cancella nulla.
+- **Limite:** una password digitata DENTRO la shell (per esempio a un `psql` o a un `sudo`) negli eventi
+  compare come `[nascosto]`, ma fa parte del flusso e resta nella registrazione. Le registrazioni sono in un volume che le esche non
   montano.
 
 ## Integrazione continua

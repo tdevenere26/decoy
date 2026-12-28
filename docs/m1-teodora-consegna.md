@@ -5,8 +5,9 @@ o a una prova eseguita; gli esiti con SHA e data sono nel capitolo 6. Dove una c
 dimostrata, è scritto.
 
 > Base: `main` = `c6ba0e8` (dopo la PR #20), ramo `m1/chiusura` con le correzioni T1–T3.
-> Il testo dei requisiti (Requisiti-Sistema, Diagrammi UML) non era allegato quando questo file
-> è stato scritto: le sigle RF/RS vanno ricontrollate sui documenti ufficiali prima di copiare.
+> Aggiornato il 28/12/2026 con RF4, RF7, RF26, RF27, RF31 e RS15. La tabella dei requisiti in fondo al
+> capitolo 7 segue il documento ufficiale (Requisiti-Sistema). La sezione "Esiti" riguarda il commit
+> indicato lì: per la versione finale valgono gli esiti della CI.
 
 ## Capitolo 4 – Architettura e reti effettive
 
@@ -75,13 +76,18 @@ Nessuna esca monta `recordings`, `ssh-logs` o i volumi della raccolta: lo contro
      `ssh.session.open`, `ssh.session.close` con IP, versione del client, utente, nome della
      registrazione, comando (per `exec`) e codice d'uscita. **Mai la password.** Fluent Bit li porta
      al collettore.
-  Al collettore arrivano gli eventi, non la registrazione: il contenuto della shell resta nel file
-  `.cast`, consultabile con il replay (M4).
+  3. gli *eventi dal vivo* (RF31): `ssh.input` (ogni riga digitata) e `ssh.output` (ogni 500 ms, in pezzi
+     da 2000 caratteri, niente tagliato), con un numero progressivo. Nel collettore diventano
+     `ssh_command`. La riga digitata dopo una richiesta di password è `[nascosto]`.
+- Ambiente credibile (RF26): job in `/etc/cron.d` e crontab di `admin`, `cron` e `nginx` in esecuzione. La
+  pagina di stato risponde solo su `127.0.0.1`: su `decoy-net` si raggiungerebbe senza il proxy. Il job
+  del backup è sospeso, altrimenti userebbe HT-03 da solo e aprirebbe un allarme falso.
+- Conservazione delle registrazioni configurabile (`EVENTS_RETENTION`, RS15), applicata dal proxy.
 
 ### 5.2 Pannello web e database esca
 
-- Login con query parametrizzata; dopo l'accesso: ricerca clienti, documenti, download.
-- Vulnerabilità **intenzionali e confinate** nel laboratorio: SQL injection nella ricerca clienti
+- Login con query concatenata (RF27); dopo l'accesso: ricerca clienti, documenti, download.
+- Vulnerabilità **intenzionali e confinate** nel laboratorio: SQL injection nel login e nella ricerca clienti
   (`/clienti`), path traversal nel download (`/documenti/scarica`), che legge i file del container
   esca tranne `/proc`, `/sys`, `/app` e la cartella degli eventi (404).
 - HT-01: credenziali di un ruolo del database in un documento del pannello. HT-02 (Gitea) e HT-03
@@ -89,10 +95,11 @@ Nessuna esca monta `recordings`, `ssh-logs` o i volumi della raccolta: lo contro
   e sono sintetici.
 - Ruoli: `panel_app` solo `SELECT`; i ruoli honeytoken leggono ma non scrivono; il superuser è
   rifiutato dalla rete; limiti di connessioni e di file temporanei.
-- Il log del database non contiene la password tentata al login del pannello
-  (`log_parameter_max_length = 0` per `panel_app`, PR #20; controllo 10b di `web-db.sh`). Il valore
-  vale come impostazione del ruolo, non come garanzia assoluta: una sessione con privilegi diversi
-  può impostarne un altro.
+- La password digitata al login fa parte della query: per questo le query del ruolo `panel_app`, anche
+  quelle sbagliate, non vanno nel log del database (`log_statement = none`, `log_min_messages = fatal`;
+  controllo 10b di `web-db.sh`). La SQL injection è per intero negli eventi del pannello; se è nel campo
+  password l'evento porta solo `password_injection: true`.
+- HT-04: credenziali dell'account SSH `svc-backup` in un secondo documento (RF4).
 
 ### 5.3 Gitea esca
 
@@ -147,10 +154,8 @@ Cosa dimostra ogni prova:
 
 ## Capitolo 7 – Limiti e sviluppi futuri
 
-1. **Comandi della shell.** La registrazione contiene il flusso di byte del terminale; nelle shell
-   interattive i comandi non sono eventi separati (frecce, Tab, cancellazioni). Solo i comandi `exec`
-   sono eventi con il loro testo. Va dichiarato rispetto a RF31 se il requisito chiede ogni comando
-   al collettore in tempo reale.
+1. **Comandi della shell.** Le righe digitate arrivano al collettore con Backspace e Ctrl-U già
+   applicati; il testo completato con Tab si vede nell'output, non nella riga. La copia fedele è `.cast`.
 2. **Dati digitati.** Tutto ciò che l'attaccante scrive nella shell, comprese eventuali password,
    finisce nella registrazione: accesso al replay, conservazione e cancellazione vanno protetti (M4,
    M3). Il mascheramento RS17 riguarda gli eventi, non il contenuto delle registrazioni.
@@ -167,8 +172,11 @@ Cosa dimostra ogni prova:
    fallisce al punto 1 e il banner va aggiornato. È un controllo, non un allineamento automatico.
 7. **Gitea, login sbagliato:** `access.log` registra IP e 401 ma non il nome utente, che è solo in
    `gitea.log` (non letto da Fluent Bit). Da decidere con M3.
-8. **Dashboard e API (M4)** non sono ancora nel `docker-compose.yml` principale: le loro reti e i
-   loro volumi non sono coperti da `check.sh` né da `tests/hardening/check.sh`.
+8. **Pipeline (RF19).** Il server Git reale parte da solo e la catena C lo attraversa; HT-02 è nella
+   cronologia e tra i segreti della pipeline. I workflow non vengono eseguiti: nessun runner è registrato.
+   Un'esecuzione userebbe HT-02 ogni notte, cioè un uso legittimo di un honeytoken e un allarme falso.
+9. **RS12 su Linux.** `ssh-trap` è root nel container; perché non lo sia sull'host serve Docker rootless o
+   `userns-remap` (vedi `tests/isolation/README.md`). Con Docker Desktop c'è già la macchina virtuale.
 
 ### Requisiti M1: stato
 
@@ -177,16 +185,20 @@ ramo indicato.
 
 | Req. | Stato |
 |---|---|
-| RF3, RF22 (esche reali web e database) | provato (`web-db.sh`) |
-| RF4, RF26 (SSH reale e credibile, login) | provato (`ssh-recording.sh`, `ssh-honeytoken.sh`) |
-| RF19 (server Git esca) | provato (`git-pipeline.sh`) |
-| RF5 (registrazione sessioni) | provato lato registrazione; il replay è di M4 |
-| RF27 (vulnerabilità del pannello) | da confrontare: nell'implementazione il login è parametrizzato e la SQL injection è nella ricerca dopo il login; se il requisito la colloca nel login, va dichiarata la differenza |
-| RF31 (proxy di registrazione fuori dall'esca) | provato per la registrazione esterna e gli eventi di sessione; non dimostrato "ogni comando al collettore in tempo reale" (limite 1) |
+| RF3, RF22 (pannello e database veri) | provato (`web-db.sh`) |
+| RF4 (login SSH con honeytoken) | provato: HT-04 (`ssh-honeytoken.sh`, `raccolta-eventi.sh`) |
+| RF5 (registrazione delle sessioni) | provato (`ssh-recording.sh`); replay in M4 |
+| RF7 (honeytoken in repository, segreti, configurazione) | provato (`git-pipeline.sh`, `ssh-honeytoken.sh`) |
+| RF19 (server Git della pipeline avviato da solo) | provato con la catena C; i workflow non vengono eseguiti (limite 8) |
+| RF26 (ambiente credibile) | provato (`ssh-honeytoken.sh`, passo 8) |
+| RF27 (SQL injection nel login, path traversal) | provato (`web-db.sh` 2b, catena A) |
+| RF31 (comandi e output in tempo reale) | provato (`ProxyServerTest`, `raccolta-eventi.sh`) |
 | RS1, RS7 (niente Internet, confinamento) | provato (`check.sh`) |
-| RS12–RS14 (limiti, ripristino) | provato (`hardening/check.sh`); ripristino automatico dopo ogni catena non integrato (M2) |
-| RS16 (isolamento in CI) | job `confinamento` di `isolation.yml`; esito remoto sul commit finale da verificare |
-| RS17 (mascheramento) | eventi SSH e del pannello senza password, log del database senza password al login; registrazioni escluse (limite 2) |
+| RS12 (non privilegiati, non root) | provato in parte: limite 9 per Linux |
+| RS13, RS14 (limiti, ripristino dopo ogni catena) | provato (`hardening/check.sh`, `chains.sh`) |
+| RS15 (conservazione) | provato per le registrazioni (`RecordingRetentionTest`) e per gli eventi (M3) |
+| RS17 (mascheramento) | provato per gli eventi e il log del database; registrazioni escluse (limite 2) |
+| RNF1, RNF2 | misurati: esca → database 0,3 s (`raccolta-eventi.sh`), dashboard entro 3 s (`dashboard.sh`), avvio 15 s (`chains.sh`) |
 
 ## Slide M1 (per la presentazione di gruppo)
 
@@ -195,14 +207,14 @@ ramo indicato.
 - Unico ingresso SSH dal proxy: registrazione completa fuori dall'esca.
 - Reti interne e isolate: esche ↔ gestione e raccolta mai collegate; log su volumi letti in sola
   lettura da Fluent Bit.
-- Honeytoken HT-01/02/03 che portano tutti al database esca.
+- Honeytoken HT-01/02/03 portano al database esca, HT-04 all'esca SSH.
 
 **Slide 2 – Prove e limiti**
 - 8 prove automatiche (unità, e2e, isolamento, hardening), ognuna con controlli positivi.
 - Root nell'esca non vede né altera registrazioni ed eventi SSH.
 - Log non persi a collettore spento, nessun doppione, nessuna password negli eventi.
-- Limiti: comandi della shell non separati, dati digitati nelle registrazioni, log delle esche
-  alterabili dal root dell'esca, dashboard non ancora nella prova di isolamento.
+- Limiti: dati digitati nelle registrazioni, log delle esche alterabili dal root dell'esca, workflow
+  della pipeline non eseguiti.
 
 ## Scaletta della demo (circa 2 minuti, laboratorio locale)
 
