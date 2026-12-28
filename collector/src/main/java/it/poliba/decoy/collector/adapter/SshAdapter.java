@@ -2,7 +2,9 @@ package it.poliba.decoy.collector.adapter;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.Map;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -13,7 +15,9 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <ul>
  *   <li>{@code ssh.auth.failed}: {@code login_attempt};
- *   <li>{@code ssh.auth.success}: {@code login_success};
+ *   <li>{@code ssh.auth.success}: {@code login_success}; se l'utente è un account honeytoken
+ *       (RF4, per esempio svc-backup con HT-04), {@code honeytoken_used} con il token e il posto in
+ *       cui era stato piazzato (catalogo);
  *   <li>{@code ssh.session.open} / {@code ssh.session.close}: {@code ssh_session_state}, con lo
  *       stato ("aperta"/"chiusa") e il nome della registrazione .cast.
  * </ul>
@@ -23,6 +27,20 @@ import tools.jackson.databind.node.ObjectNode;
  */
 @Component
 public class SshAdapter implements LogAdapter {
+
+    private final Map<String, String> honeytokenUsers;
+    private final HoneytokenCatalog catalog;
+
+    /** Senza account honeytoken (prove dell'adattatore). */
+    public SshAdapter() {
+        this(new SshHoneytokenUsers(), id -> Optional.empty());
+    }
+
+    @Autowired
+    public SshAdapter(SshHoneytokenUsers users, HoneytokenCatalog catalog) {
+        this.honeytokenUsers = users.getHoneytokenUsers();
+        this.catalog = catalog;
+    }
 
     @Override
     public String trapType() {
@@ -58,11 +76,23 @@ public class SshAdapter implements LogAdapter {
             throw new BadLineException("campo mancante: details");
         }
 
+        String username = Events.optText(n, "username");
+        String tokenId = eventType.equals("login_success") && username != null ? honeytokenUsers.get(username) : null;
+        if (tokenId != null) {
+            eventType = "honeytoken_used";
+        }
         ObjectNode e = Events.event(ts, eventType, Events.text(n, "src_ip"));
         e.put("session_id", Events.text(n, "conn"));
+        if (tokenId != null) {
+            String location = catalog.location(tokenId)
+                    .orElseThrow(() -> new BadLineException("honeytoken non nel catalogo: " + tokenId));
+            ObjectNode ht = e.putObject("honeytoken");
+            ht.put("token_id", tokenId);
+            ht.put("location", location);
+        }
         e.set("fingerprint", Events.fingerprint(null, Events.optText(n, "client_version")));
         ObjectNode payload = ((ObjectNode) details).deepCopy();
-        payload.put("username", Events.optText(n, "username"));
+        payload.put("username", username);
         if (state != null) {
             payload.put("state", state);
         }

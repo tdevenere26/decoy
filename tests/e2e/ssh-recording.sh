@@ -14,7 +14,8 @@ export SSH_BACKEND_SUBNET=10.89.1.0/29 SSH_TRAP_BACKEND_IP=10.89.1.2   # diverse
 export DECOY_USERS="admin:Prova-E2E-2026,deploy:d3pl0y-n1ght"
 # variabili richieste da altri servizi del Compose (qui non usati, ma Compose le controlla tutte)
 export DB_SUPERUSER_PASSWORD=e2e-super PANEL_DB_PASSWORD=e2e-panel HT01_DB_PASSWORD=e2e-ht01
-export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=e2e-ht03-ssh
+export GIT_DEPLOY_PASSWORD=e2e-git-deploy HT02_CI_DB_PASSWORD=e2e-ht02-ci HT03_SSH_DB_PASSWORD=e2e-ht03-ssh \
+       HT04_SSH_PASSWORD=e2e-ht04-svc
 PASS="Prova-E2E-2026"
 MARK="MARK$RANDOM$RANDOM"
 CTRL="CTRL$RANDOM$RANDOM"           # marcatore del controllo 3a, indipendente da MARK
