@@ -27,6 +27,11 @@ public class DataController {
             details->>'recording' AS "recording", details::text AS "details"
             """;
 
+    static final String ALARMS = """
+            SELECT alarm_id::text AS "alarmId", created_at AS "createdAt", attacker_ip AS "attackerIp",
+                   path_::text AS "path", techniques::text AS "techniques"
+            FROM alarms ORDER BY created_at DESC LIMIT 100""";
+
     private final JdbcClient db;
 
     public DataController(JdbcClient db) {
@@ -77,10 +82,7 @@ public class DataController {
 
     @GetMapping("/alarms")
     public List<Map<String, Object>> alarms() {
-        return rows("""
-                SELECT alarm_id::text AS "alarmId", created_at AS "createdAt", attacker_ip AS "attackerIp",
-                       path_::text AS "path", techniques::text AS "techniques"
-                FROM alarms ORDER BY created_at DESC LIMIT 100""");
+        return rows(ALARMS);
     }
 
     @GetMapping("/traps")

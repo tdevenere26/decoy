@@ -113,6 +113,14 @@ services:
       - SETGID
     volumes:
       - db-logs:/var/log/decoy/db          # log JSON di ogni connessione (per Fluent Bit, passo 8)
+    # Oltre a dire se il database risponde, ogni controllo lascia nel log una connessione locale: il
+    # collettore la usa come segnale di vita dell'esca (RF12), non come evento.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "postgres"]
+      interval: 30s
+      timeout: 5s
+      start_interval: 2s
+      start_period: 60s
     # Con HT-01 l'attaccante usa psql e può azzerare statement_timeout: oltre alle 3 connessioni
     # del ruolo backup, il danno lo limitano CPU, RAM e processi di questo container.
     cpus: 1
@@ -201,6 +209,12 @@ services:
       COLLECTOR_TOKEN_SSH: ${COLLECTOR_TOKEN_SSH:-}
       COLLECTOR_TOKEN_DB: ${COLLECTOR_TOKEN_DB:-}
       COLLECTOR_TOKEN_GIT: ${COLLECTOR_TOKEN_GIT:-}
+      # Il collettore ne salva solo l'impronta: gli serve per distinguere un honeytoken, che resta
+      # leggibile negli eventi, da una credenziale vera digitata per sbaglio, che va nascosta (RS17)
+      HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:-}
+      HT02_CI_DB_PASSWORD: ${HT02_CI_DB_PASSWORD:-}
+      HT03_SSH_DB_PASSWORD: ${HT03_SSH_DB_PASSWORD:-}
+      HT04_SSH_PASSWORD: ${HT04_SSH_PASSWORD:-}
     <<: *minimi-privilegi                # utente normale, nessuna capability
     read_only: true
     tmpfs: [/tmp:size=64m]               # cartella di lavoro di Tomcat

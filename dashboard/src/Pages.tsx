@@ -66,7 +66,7 @@ export function Traps() {
                 return (
                   <tr key={t.trapId}>
                     <td><span className="trap"><TrapIcon trapId={t.trapId} /><b>{trapName(t.trapId)}</b> <span className="id">{t.trapId}</span></span></td>
-                    <td>{t.status === 'running' ? 'Attiva' : 'Ferma'}</td>
+                    <td>{t.status === 'running' ? 'Attiva' : 'Nessun segnale'}</td>
                     <td className="num">{s?.interactions ?? '-'}</td>
                     <td>{top.map(x => <div key={x}><b>{x}</b> {techniqueName(x)}</div>)}</td>
                     <td>{t.lastSeen ? `${day(t.lastSeen)}, ${time(t.lastSeen)}` : 'Mai'}</td>

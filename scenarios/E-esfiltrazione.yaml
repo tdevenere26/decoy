@@ -54,6 +54,8 @@ expected:
   alerts:
     - technique: T1078      # Valid Accounts: login SSH
       trap: ssh
+    - technique: T1059.004  # Unix Shell: i comandi eseguiti nell\'esca
+      trap: ssh
     - technique: T1552.001  # Credentials In Files: lettura di backup.conf (HT-03)
       trap: ssh
     - technique: T1078      # Valid Accounts: uso di HT-03 sul database, dall'esca SSH

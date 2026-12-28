@@ -16,7 +16,7 @@ function App() {
   const [page, setPage] = useState<Page>('alarms')
   const [frames, setFrames] = useState<Frame[] | null>(null)
   const [replayError, setReplayError] = useState('')
-  const alarms = usePolling<Alarm[]>('/api/alarms')
+  const alarms = usePolling<Alarm[]>('/api/alarms', 'alarms')
   const count = alarms.data?.length ?? 0
 
   useEffect(() => { document.title = count ? `(${count}) Decoy` : 'Decoy' }, [count])

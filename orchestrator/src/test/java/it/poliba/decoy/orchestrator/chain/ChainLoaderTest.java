@@ -37,7 +37,7 @@ class ChainLoaderTest {
         assertEquals("cat ${conf_path}", second.command());
         assertEquals(15, second.timeoutSeconds());
         assertEquals("DB_HOST=(\\S+)", second.extract().get("db_host"));
-        assertEquals(new Chain.ExpectedAlert("T1552.001", "ssh"), chain.expected().alerts().get(1));
+        assertEquals(new Chain.ExpectedAlert("T1552.001", "ssh"), chain.expected().alerts().get(2));
     }
 
     /** Ogni catena messa in scenarios/ deve essere valida: una catena rotta fa diventare rossa la CI. */

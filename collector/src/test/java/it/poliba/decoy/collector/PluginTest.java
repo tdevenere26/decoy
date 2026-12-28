@@ -34,7 +34,7 @@ class PluginTest {
         EventStore store = mock(EventStore.class);
         IngestService service = new IngestService(List.of(new FtpAdapter()), mock(EventSchema.class),
                 store, new CollectorProperties(null, null, null, 1024, 10, 100), new TechniqueMap(),
-                mock(HoneytokenReads.class), mock(HoneytokenLinks.class));
+                mock(HoneytokenReads.class), mock(HoneytokenLinks.class), new CredentialMask(null));
 
         service.ingest(new Source("ftp-01", "ftp"), List.of("riga di prova"));
 

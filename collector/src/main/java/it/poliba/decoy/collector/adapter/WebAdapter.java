@@ -52,6 +52,9 @@ public class WebAdapter implements LogAdapter {
     public Optional<ObjectNode> translate(String line) {
         JsonNode n = Events.parseObject(line);
         String type = Events.text(n, "type");
+        if (type.equals("web.heartbeat")) {
+            return Optional.empty(); // il pannello è vivo (RF12): non è un'azione dell'attaccante
+        }
         String ts = Events.text(n, "ts");
         try {
             ts = Instant.parse(ts).toString();

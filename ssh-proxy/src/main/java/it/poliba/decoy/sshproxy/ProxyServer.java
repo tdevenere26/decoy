@@ -38,6 +38,7 @@ final class ProxyServer {
         // Autenticazione: solo password, verificata sull'esca, esattamente come l'esca
         // (sshd_config: KbdInteractiveAuthentication no, PubkeyAuthentication no).
         SessionEvents events = new SessionEvents(config.eventsFile(), Clock.systemUTC());
+        server.addSessionListener(new ConnectionStates(events));
         server.setPasswordAuthenticator(new TargetAuthenticator(targetClient, config, events));
         server.setKeyboardInteractiveAuthenticator(null);
         server.setPublickeyAuthenticator(null);

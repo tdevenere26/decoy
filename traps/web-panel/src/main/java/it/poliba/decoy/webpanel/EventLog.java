@@ -45,6 +45,11 @@ class EventLog {
         }
     }
 
+    /** Il pannello è vivo (RF12): una riga senza indirizzo, che il collettore non trasforma in evento. */
+    void heartbeat() {
+        append(Map.of("ts", Instant.now(clock).toString(), "trap", trap, "type", "web.heartbeat"));
+    }
+
     /** Evento nato da una richiesta HTTP: indirizzo e User-Agent li prende dalla richiesta. */
     void write(TrapEvent type, HttpServletRequest req, Map<String, ?> details) {
         write(type, req.getRemoteAddr(), req.getHeader("User-Agent"), details);
@@ -54,7 +59,7 @@ class EventLog {
         write(type, srcIp, null, details);
     }
 
-    synchronized void write(TrapEvent type, String srcIp, String userAgent,
+    void write(TrapEvent type, String srcIp, String userAgent,
             Map<String, ?> details) {
         Map<String, Object> d = new LinkedHashMap<>();
         details.forEach((k, v) -> putLimited(d, k, v));
@@ -67,6 +72,10 @@ class EventLog {
             putLimited(e, "user_agent", userAgent);
         }
         e.put("details", d);
+        append(e);
+    }
+
+    private synchronized void append(Map<String, Object> e) {
         try (BufferedWriter w = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
             w.write(JSON.writeValueAsString(e));

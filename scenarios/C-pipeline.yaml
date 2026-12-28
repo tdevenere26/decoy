@@ -92,6 +92,8 @@ expected:
   alerts:
     - technique: T1078      # Valid Accounts: login SSH come deploy
       trap: ssh
+    - technique: T1059.004  # Unix Shell: i comandi eseguiti nell\'esca
+      trap: ssh
     - technique: T1078      # Valid Accounts: login su Gitea con la password trovata
       trap: git
     - technique: T1552.001  # Credentials In Files: la password nel vecchio commit (HT-02)

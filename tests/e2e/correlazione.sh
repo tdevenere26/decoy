@@ -107,7 +107,7 @@ r=$(row "$IP_B")
 piv=$(events_sql "SELECT e.source_ip FROM events e JOIN alarms a ON a.alarm_id = e.alarm_id WHERE a.attacker_ip = '$IP_B' AND e.honeytoken_id = 'HT-03'")
 [[ -n "$piv" && "$piv" != "$IP_B" ]] && ok "B: HT-03 usato dall'esca SSH ($piv), legato comunque a B" || fail "B: HT-03 da '$piv'"
 open=$(events_sql "SELECT count(*) FROM events e JOIN alarms a ON a.alarm_id = e.alarm_id WHERE a.attacker_ip = '$IP_B' AND e.event_type = 'ssh_session_state'")
-[[ "$open" == 2 ]] && ok "B: apertura e chiusura della sessione SSH nello stesso allarme" || fail "B: stati di sessione nell'allarme: $open"
+[[ "$open" == 4 ]] && ok "B: connessione, apertura, chiusura e fine della sessione SSH nello stesso allarme" || fail "B: stati di sessione nell'allarme: $open"
 
 r=$(row "$IP_C")
 [[ "$r" == '0|' ]] && ok "C: navigazione normale, nessun allarme" || fail "C: $r"

@@ -47,6 +47,7 @@ class CollectorIntegrationTest {
     static final String DB = "db-token-di-prova-0123456789abcdefgh";
     static final String GIT = "git-token-di-prova-0123456789abcdefg";
     static final String SSH = "ssh-token-di-prova-0123456789abcdefg";
+    static final String HT03 = "ht03-di-prova-7788";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Container
@@ -64,6 +65,7 @@ class CollectorIntegrationTest {
         r.add("decoy.collector.tokens[db-01]", () -> DB);
         r.add("decoy.collector.tokens[git-01]", () -> GIT);
         r.add("decoy.collector.tokens[ssh-01]", () -> SSH);
+        r.add("decoy.collector.honeytokens.values[HT-03]", () -> HT03);
         r.add("decoy.collector.max-records", () -> 200);
         r.add("decoy.collector.max-body-bytes", () -> 1048576);
         // la correlazione ha i suoi test (CorrelationIntegrationTest): qui resta spenta, così non
@@ -341,5 +343,64 @@ class CollectorIntegrationTest {
         upgrade.run(null); // ripetibile
         assertEquals("web-01:/documenti/accesso-server-backup.txt", db.sql(
                 "SELECT placed_in FROM honeytokens WHERE honeytoken_id = 'HT-04'").query(String.class).single());
+    }
+
+    private static String ssh(String type, String conn, String user, String details) {
+        return "{\"ts\":\"2026-12-28T10:00:00Z\",\"type\":\"" + type + "\",\"conn\":\"" + conn + "\",\"src_ip\":\"10.89.2.5\","
+                + "\"client_version\":\"SSH-2.0-x\",\"username\":" + user + ",\"details\":" + details + "}";
+    }
+
+    private String stato(String conn) {
+        return db.sql("SELECT state_ || CASE WHEN ended_at IS NULL THEN '' ELSE ' (finita)' END FROM sessions WHERE session_id = ?")
+                .param(conn).query(String.class).single();
+    }
+
+    @Test
+    void laSessioneSshAttraversaTuttiGliStati() throws Exception {
+        String[][] passi = {{"ssh.connection.open", "null", "{}", "connessione"},
+                {"ssh.auth.success", "\"admin\"", "{}", "autenticazione"},
+                {"ssh.session.open", "\"admin\"", "{\"command\":\"id\"}", "sessione attiva"},
+                {"ssh.session.close", "\"admin\"", "{\"exit\":0}", "sessione attiva"},
+                {"ssh.connection.close", "\"admin\"", "{\"reason\":\"chiusura\"}", "chiusura (finita)"}};
+        for (String[] p : passi) {
+            assertEquals(1, json(post(SSH, body(List.of(ssh(p[0], "ssh-s1", p[1], p[2]))))).get("accepted").asInt(), p[0]);
+            assertEquals(p[3], stato("ssh-s1"), p[0]);
+        }
+        post(SSH, body(List.of(ssh("ssh.connection.open", "ssh-s2", "null", "{}"),
+                ssh("ssh.connection.close", "ssh-s2", "null", "{\"reason\":\"timeout\"}"))));
+        assertEquals("timeout (finita)", stato("ssh-s2"));
+    }
+
+    @Test
+    void trappolaSenzaSegnaliRisultaFerma(@Autowired TrapWatch watch) throws Exception {
+        db.sql("UPDATE traps SET status = 'stopped', last_signal = NULL, last_seen = NULL").update();
+        // il segnale di vita non è un evento, ma basta a dire che la trappola è accesa
+        JsonNode r = json(post(WEB, body(List.of("{\"ts\":\"2026-12-28T10:00:00Z\",\"type\":\"web.heartbeat\"}"))));
+        assertEquals(1, r.get("ignored").asInt());
+        String stato = "SELECT status || ' ' || (last_seen IS NULL) FROM traps WHERE trap_id = 'web-01'";
+        assertEquals("running true", db.sql(stato).query(String.class).single());
+        assertEquals(List.of(), watch.check());
+        db.sql("UPDATE traps SET last_signal = now() - interval '5 minutes' WHERE trap_id = 'web-01'").update();
+        assertEquals(List.of("web-01"), watch.check());
+        assertEquals("stopped true", db.sql(stato).query(String.class).single());
+    }
+
+    @Test
+    void nascondereUnaPasswordNonNascondeLaLettura() throws Exception {
+        // la password vera sta nello stesso comando che legge il posto di HT-03
+        post(SSH, body(List.of(ssh("ssh.session.open", "ssh-l", "\"admin\"",
+                "{\"command\":\"MIO_TOKEN=/opt/backup/backup.conf cat x\"}"))));
+        assertEquals("HT-03 MIO_TOKEN=[nascosto] cat x", db.sql(
+                "SELECT (details->>'honeytoken_read') || ' ' || (details->>'command') FROM events").query(String.class).single());
+    }
+
+    @Test
+    void neiComandiRestaLeggibileSoloLHoneytoken() throws Exception {
+        assertEquals(1L, db.sql("SELECT count(*) FROM honeytokens WHERE honeytoken_id = 'HT-03' AND value = ?")
+                .param(TokenRegistry.sha256(HT03)).query(Long.class).single(), "nel catalogo va solo l'impronta");
+        post(SSH, body(List.of(ssh("ssh.session.open", "ssh-m", "\"admin\"", "{\"command\":\"PGPASSWORD=" + HT03 + " psql\"}"),
+                ssh("ssh.session.open", "ssh-m", "\"admin\"", "{\"command\":\"PGPASSWORD=Password-Vera-1 psql\"}"))));
+        assertEquals(List.of("PGPASSWORD=" + HT03 + " psql", "PGPASSWORD=[nascosto] psql"),
+                db.sql("SELECT details->>'command' FROM events ORDER BY seq").query(String.class).list());
     }
 }

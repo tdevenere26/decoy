@@ -67,5 +67,7 @@ expected:
   alerts:
     - technique: T1078      # Valid Accounts: login con una password debole
       trap: ssh
+    - technique: T1059.004  # Unix Shell: i comandi eseguiti nell\'esca
+      trap: ssh
     - technique: T1552.001  # Credentials In Files: lettura di backup.conf (HT-03)
       trap: ssh

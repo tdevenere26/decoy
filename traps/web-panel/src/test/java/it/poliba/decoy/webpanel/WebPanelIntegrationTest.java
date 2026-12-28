@@ -78,6 +78,7 @@ class WebPanelIntegrationTest {
         r.add("spring.datasource.password", () -> PANEL_PW);
         r.add("decoy.documents-dir", docs::toString);
         r.add("decoy.events-file", () -> tmp.resolve("log/events.jsonl").toString());
+        r.add("decoy.heartbeat-delay", () -> "PT1H"); // i test contano le righe: niente segnali di vita
         r.add("decoy.ht01-password", () -> HT01_PW);
         r.add("decoy.ht04-password", () -> HT04_PW);
         r.add("decoy.blocked-paths", () -> tmp.resolve("srv/riservato").toString());

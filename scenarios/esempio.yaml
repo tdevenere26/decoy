@@ -36,5 +36,7 @@ expected:
   alerts:
     - technique: T1078      # Valid Accounts: login riuscito con credenziali trovate
       trap: ssh
+    - technique: T1059.004  # Unix Shell: i comandi eseguiti nell\'esca
+      trap: ssh
     - technique: T1552.001  # Credentials In Files: lettura di backup.conf
       trap: ssh

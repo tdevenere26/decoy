@@ -310,17 +310,20 @@ class ProxyServerTest {
         }
     }
 
-    /** Eventi di sessione scritti dal proxy, attendendo che compaiano (sono scritti da altri thread). */
+    /**
+     * Eventi scritti dal proxy, attendendo che compaiano (sono scritti da altri thread). Inizio e fine
+     * della connessione hanno prove proprie: qui restano fuori.
+     */
     private List<JsonNode> events(int atLeast) throws Exception {
         Path f = logs.resolve("events.jsonl");
-        for (int i = 0; i < 50; i++) {
-            if (Files.exists(f) && Files.readAllLines(f).size() >= atLeast) {
-                break;
-            }
-            Thread.sleep(100);
-        }
         JsonMapper json = JsonMapper.builder().build();
-        return Files.readAllLines(f).stream().map(json::readTree).toList();
+        List<JsonNode> found = List.of();
+        for (int i = 0; i < 50 && found.size() < atLeast; i++) {
+            Thread.sleep(i == 0 ? 0 : 100);
+            found = Files.exists(f) ? Files.readAllLines(f).stream().map(json::readTree)
+                    .filter(e -> !e.get("type").asString().startsWith("ssh.connection.")).toList() : List.of();
+        }
+        return found;
     }
 
     private static List<String> types(List<JsonNode> ev) {
@@ -371,7 +374,7 @@ class ProxyServerTest {
         List<JsonNode> ev = events(1);
         assertEquals(List.of("ssh.auth.failed"), types(ev));
         assertEquals(evil, ev.get(0).get("username").asString());
-        assertEquals(1, Files.readAllLines(logs.resolve("events.jsonl")).size());
+        assertEquals(1, events(1).size());
     }
 
     @Test
@@ -424,5 +427,47 @@ class ProxyServerTest {
     private Path onlyCastFile() throws Exception {
         onlyCast();
         return casts().get(0);
+    }
+
+    private List<String> tipi() throws Exception {
+        Path f = logs.resolve("events.jsonl");
+        return Files.exists(f) ? Files.readAllLines(f).stream()
+                .map(l -> JsonMapper.builder().build().readTree(l)).map(n -> n.get("type").asString()
+                        + (n.path("details").has("reason") ? ":" + n.path("details").get("reason").asString() : "")).toList()
+                : List.of();
+    }
+
+    private void attendi(String tipo) throws Exception {
+        for (int i = 0; i < 100 && !tipi().contains(tipo); i++) {
+            Thread.sleep(100);
+        }
+        assertTrue(tipi().contains(tipo), tipo + " in " + tipi());
+    }
+
+    @Test
+    void ogniConnessioneHaInizioEFine() throws Exception {
+        try (ClientSession s = login(FakeTarget.PASSWORD)) {
+            assertEquals("ssh.connection.open", tipi().get(0));
+        }
+        attendi("ssh.connection.close:chiusura");
+    }
+
+    @Test
+    void chiNonCompletaIlLoginVaInTimeout() throws Exception {
+        CoreModuleProperties.AUTH_TIMEOUT.set(proxy, Duration.ofSeconds(1));
+        try (ClientSession s = attacker.connect(FakeTarget.USER, "127.0.0.1", proxy.getPort()).verify(T).getSession()) {
+            attendi("ssh.connection.close:timeout");
+        }
+    }
+
+    @Test
+    void ilSegnaleDiVitaSmetteConLEsca() throws Exception {
+        ProxyConfig cfg = new ProxyConfig(0, "127.0.0.1", target.port(), recordings, logs.resolve("vita.jsonl"),
+                keys.resolve("hostkey.pem"), "x", Duration.ofSeconds(2), Duration.ZERO);
+        TargetHeartbeat h = new TargetHeartbeat(cfg, new SessionEvents(cfg.eventsFile(), java.time.Clock.systemUTC()));
+        assertTrue(h.beat());
+        target.close();
+        assertFalse(h.beat());
+        assertEquals(1, Files.readAllLines(cfg.eventsFile()).size());
     }
 }

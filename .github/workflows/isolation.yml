@@ -22,7 +22,8 @@ on:
       - schemas/event.schema.json
       - .mvn/**
       - mvnw
-      - scripts/reset-esche.sh
+      - scripts/**
+      - tests/scripts/**
       - tests/isolation/**
       - tests/hardening/**
       - tests/e2e/attacker/**
@@ -64,12 +65,14 @@ jobs:
         run: |
           shellcheck --version
           shellcheck --severity=warning \
-            scripts/reset-esche.sh \
+            scripts/reset-esche.sh scripts/avvia.sh scripts/genera-env.sh tests/scripts/avvio.sh \
             tests/isolation/check.sh tests/hardening/check.sh \
             tests/e2e/ssh-recording.sh tests/e2e/web-db.sh tests/e2e/git-pipeline.sh \
             tests/e2e/ssh-honeytoken.sh tests/e2e/raccolta-eventi.sh tests/e2e/correlazione.sh \
             tests/e2e/dashboard.sh collector/db/ruoli/api-ro.sh \
             traps/ssh/entrypoint.sh traps/git/entrypoint.sh traps/db/initdb/02-ruoli.sh
+      - name: avvio e valori casuali del .env (RS8, RS12)
+        run: bash tests/scripts/avvio.sh
 
   # Ogni job ha la sua macchina, il suo progetto Compose e la sua sottorete (le stesse che gli
   # script usano anche sul Mac: laboratorio .0, ssh-recording .1, catene .2, hardening .3,
