@@ -65,8 +65,15 @@ class EventSchemaTest {
     }
 
     @Test
-    void trapTypeSconosciuto() throws IOException {
-        assertRejectedAt(errorsAfter(e -> e.put("trap_type", "ftp")), "/trap_type");
+    void trapTypeNuovoAmmessoSeBenScritto() throws IOException {
+        // un tipo di trappola nuovo non deve richiedere una modifica dello schema (RF2)
+        assertEquals(List.of(), errorsAfter(e -> e.put("trap_type", "ftp")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FTP", "f", "9ftp", "ftp-server", "ftp server", "tipolunghissimo", ""})
+    void trapTypeMalScritto(String type) throws IOException {
+        assertRejectedAt(errorsAfter(e -> e.put("trap_type", type)), "/trap_type");
     }
 
     @Test

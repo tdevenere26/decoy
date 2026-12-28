@@ -16,21 +16,27 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with: { distribution: temurin, java-version: '21', cache: maven }
       - run: ./mvnw -B verify
+      # report di copertura di ogni modulo (RNF3: almeno il 70% delle righe, controllato in verify)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
-        with: { name: jacoco-api, path: api/target/site/jacoco }
+        with:
+          name: jacoco
+          path: |
+            */target/site/jacoco
+            traps/*/target/site/jacoco
   dashboard:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version: '26' }
-      - run: npm install && npm test && npm run build && npm audit --audit-level=high
+      - run: npm ci && npm test && npm run build && npm audit --audit-level=high
         working-directory: dashboard
   semgrep:
     runs-on: ubuntu-24.04
-    container: semgrep/semgrep
+    # immagine fissata per digest (versione 1.189.0): un tag può cambiare contenuto
+    container: semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
@@ -64,6 +70,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: gitleaks/gitleaks-action@v2
+      # commit della PR o del push (con l'avviso nella pagina della PR)
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # tutta la storia del repository, non solo i commit nuovi (RS5): stessa configurazione
+      - name: Tutta la storia
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+          git /repo --redact --config /repo/.gitleaks.toml --no-banner

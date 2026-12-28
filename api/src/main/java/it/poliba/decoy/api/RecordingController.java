@@ -51,6 +51,12 @@ public record Frame(double time, String type, String text) {}
             }
             try {
                 JsonNode n = JSON.readTree(line);
+                // [tempo, "i"|"o", testo]: una riga con un'altra forma (scritta da chi controlla
+                // l'esca o troncata) si salta, invece di far fallire tutta la richiesta
+                if (!n.isArray() || n.size() < 3 || !n.get(0).isNumber() || !n.get(1).isString()
+                        || !n.get(2).isString()) {
+                    continue;
+                }
                 String type = n.get(1).asString();
                 if (type.equals("i") || type.equals("o")) {
                     String text = (type.equals("i") ? input : output).clean(n.get(2).asString());

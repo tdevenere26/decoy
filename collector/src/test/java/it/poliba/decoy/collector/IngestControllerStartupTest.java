@@ -14,7 +14,7 @@ class IngestControllerStartupTest {
     void finoAllaFineDellAvvioRisponde503() throws Exception {
         CollectorProperties props = new CollectorProperties(null, null, null, 1024, 10, 100);
         // nessun registro dei token né richiesta: prima dell'avvio non devono essere usati
-        IngestController c = new IngestController(null, null, props);
+        IngestController c = new IngestController(null, null, props, null);
 
         assertEquals(503, c.ingest("Bearer un-token-qualsiasi", null).getStatusCode().value());
         assertEquals(503, c.health().getStatusCode().value());
