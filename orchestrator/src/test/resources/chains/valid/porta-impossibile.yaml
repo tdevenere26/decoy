@@ -1,0 +1,24 @@
+# Valida per lo schema (la porta ha cinque cifre) ma la porta non esiste: la libreria SSH lancia
+# un'eccezione non controllata. Deve diventare il fallimento dello step.
+scenario_id: porta-impossibile
+description: Porta oltre 65535
+allowed_targets: ["127.0.0.1:99999"]
+vars:
+  pw: Segretissima-1
+steps:
+  - id: uno
+    type: ssh
+    target: 127.0.0.1:99999
+    user: admin
+    password: ${pw}
+    command: "true"
+    timeout_seconds: 5
+  - id: due
+    type: ssh
+    target: 127.0.0.1:99999
+    user: admin
+    password: ${pw}
+    command: "true"
+    timeout_seconds: 5
+expected:
+  alerts: []
