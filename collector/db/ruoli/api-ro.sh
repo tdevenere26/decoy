@@ -1,6 +1,9 @@
 #!/bin/sh
 # Ruolo di sola lettura per l'API della dashboard (compose.dashboard.yml).
 #
+# Sta in una sottocartella perché tests/collector/db-schema.sh monta collector/db come
+# /docker-entrypoint-initdb.d: PostgreSQL al primo avvio esegue gli script lì, non nelle sottocartelle.
+#
 # Lo esegue il servizio una tantum "api-db-role" prima dell'API, collegandosi al database eventi
 # come proprietario (variabili PGHOST, PGUSER, PGDATABASE, PGPASSWORD). Si può ripetere quante
 # volte si vuole: crea api_ro se manca e ogni volta riallinea password, limite di connessioni e

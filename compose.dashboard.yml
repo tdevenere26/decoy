@@ -6,7 +6,7 @@
 #   NON sta su mgmt-net, quindi non raggiunge Fluent Bit né la canary di gestione;
 # - l'API legge il database eventi come api_ro, un ruolo di sola lettura che non vede i token
 #   delle trappole né il valore degli honeytoken; lo prepara api-db-role a ogni avvio
-#   (collector/db/api-ro.sh), anche su un database eventi creato prima della dashboard;
+#   (collector/db/ruoli/api-ro.sh), anche su un database eventi creato prima della dashboard;
 # - la dashboard sta su api-net e su ui-net, l'unica rete non interna, che serve a pubblicare la
 #   porta sul computer, solo su 127.0.0.1 (RS4: raggiungibile solo dalla macchina locale);
 # - nessuna esca né l'attaccante sono su api-net o ui-net;
