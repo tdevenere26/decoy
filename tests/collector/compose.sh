@@ -14,6 +14,7 @@ cd "$(dirname "$0")/../.."
 export COMPOSE_PROJECT_NAME=decoy-test-col
 # Valori di sola prova (le prove delle esche fanno lo stesso)
 export DECOY_USERS="admin:Prova-Col-2026" DB_SUPERUSER_PASSWORD=col-super PANEL_DB_PASSWORD=col-panel
+export HT04_SSH_PASSWORD=col-ht04-prova
 export HT01_DB_PASSWORD=col-ht01 GIT_DEPLOY_PASSWORD=col-git HT02_CI_DB_PASSWORD=col-ht02 HT03_SSH_DB_PASSWORD=col-ht03
 export EVENTS_DB_PASSWORD=col-eventi-prova
 export COLLECTOR_TOKEN_WEB=col-web-token-di-prova-000000000000000
