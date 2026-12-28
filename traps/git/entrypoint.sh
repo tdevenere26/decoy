@@ -91,6 +91,13 @@ if [ ! -f "$MARKER" ]; then
     git commit -qam "Sposto la password del DB nei secrets"
   git push -q --force "http://marco.r:$ADMIN_PW@127.0.0.1:3000/infra/deploy-pipeline.git" main
   cd / && rm -rf "$W"
+  # Gitea registra la pipeline del push in una coda, poco dopo: se si fermasse subito il Gitea temporaneo, a
+  # volte l'esecuzione andrebbe persa e la pipeline non partirebbe mai (RF19)
+  i=0
+  until curl -fs -u "marco.r:$ADMIN_PW" "$API/repos/infra/deploy-pipeline/actions/runs" | grep -q '"path":"verifica.yml'; do
+    i=$((i + 1)); [ "$i" -le 30 ] || { echo "ERRORE: la pipeline del push non è stata registrata" >&2; exit 1; }
+    sleep 1
+  done
   touch "$MARKER"
 fi
 
