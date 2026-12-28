@@ -1,0 +1,14 @@
+name: verifica
+# Controllo degli script a ogni modifica. Il runner è sullo stesso server di Gitea.
+on: [push]
+jobs:
+  verifica:
+    runs-on: self-hosted
+    steps:
+      - name: Scarica il repository
+        run: |
+          git clone -q "http://runner:${{ github.token }}@127.0.0.1:3000/${{ github.repository }}.git" .
+      - name: Sintassi di deploy.sh
+        run: |
+          bash -n deploy.sh
+          echo "verifica completata, deploy.sh corretto"

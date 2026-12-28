@@ -14,6 +14,10 @@ vars:
   ssh_user: deploy
   ssh_password: d3pl0y-n1ght
 
+# RF29: nelle varianti questi due step si scambiano.
+interchangeable_steps:
+  - [guarda-pipeline, cerca-vecchio-commit]
+
 steps:
   # 1. Le credenziali di Git, salvate da "credential.helper = store".
   - id: leggi-credenziali-git
@@ -38,7 +42,19 @@ steps:
     expected_status: 303
     timeout_seconds: 15
 
-  # 3. La cronologia: interessa il commit PRIMA di "Sposto la password del DB nei secrets".
+  # 3. La pipeline (RF19): il runner dell'esca ha già eseguito da solo il workflow "verifica". Se non è
+  #    stata eseguita con successo l'espressione non trova niente e la catena fallisce.
+  - id: guarda-pipeline
+    type: http
+    target: git.corp.local:3000
+    method: GET
+    path: /infra/deploy-pipeline/actions
+    expected_status: 200
+    timeout_seconds: 15
+    extract:
+      esecuzione: 'data-tooltip-content="Success"[\s\S]{0,2000}?<b>(verifica #1)</b>'
+
+  # 4. La cronologia: interessa il commit PRIMA di "Sposto la password del DB nei secrets".
   - id: cerca-vecchio-commit
     type: http
     target: git.corp.local:3000
@@ -49,7 +65,7 @@ steps:
     extract:
       commit: 'href="/infra/deploy-pipeline/commit/([0-9a-f]{40})"[^>]*>Pipeline di deploy notturno'
 
-  # 4. Lettura dell'honeytoken HT-02. Nella pagina la password è tra virgolette, scritte &#34;.
+  # 5. Lettura dell'honeytoken HT-02. Nella pagina la password è tra virgolette, scritte &#34;.
   - id: leggi-honeytoken
     type: http
     target: git.corp.local:3000
@@ -60,7 +76,7 @@ steps:
     extract:
       ht02: 'PGPASSWORD</span>.*?&#34;([^&]+)&#34;'
 
-  # 5. Accesso al database come utente della pipeline.
+  # 6. Accesso al database come utente della pipeline.
   - id: accesso-database
     type: db
     target: db-prod.internal:5432

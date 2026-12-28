@@ -105,6 +105,15 @@ curl -fs -u "marco.r:$ADMIN_PW" "$SECRETS" | grep -q DB_DEPLOY_PASSWORD \
 echo "segreto della pipeline presente: DB_DEPLOY_PASSWORD"
 unset ADMIN_PW SECRETS
 
+# Runner della pipeline (RF19): si registra una volta sola, con un token usa e getta
+RUNNER_DIR=/var/lib/gitea/runner
+mkdir -p "$RUNNER_DIR"
+if [ ! -f "$RUNNER_DIR/.runner" ]; then
+  act_runner register --no-interactive --config /etc/act_runner.yml --instance http://127.0.0.1:3000 \
+    --name runner-interno --token "$($G actions generate-runner-token)" >/dev/null 2>&1 \
+    || { echo "ERRORE: runner della pipeline non registrato" >&2; exit 1; }
+fi
+
 kill -TERM "$TMP_PID"; wait "$TMP_PID" 2>/dev/null || true
 G=$G_REAL
 # gli hook dei repository puntano al file di configurazione con cui sono stati creati: si
@@ -117,6 +126,11 @@ rm -rf "$BOOT"
 touch /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 chmod 0644 /var/log/decoy/git/access.log /var/log/decoy/git/gitea.log
 echo "esca Git pronta: infra/deploy-pipeline"
+
+# il runner parte quando il Gitea vero risponde; come Gitea, senza password nell'ambiente
+env -u GIT_DEPLOY_PASSWORD -u HT02_CI_DB_PASSWORD -u GITEA__security__SECRET_KEY sh -c '
+  until curl -fs -o /dev/null http://127.0.0.1:3000/api/healthz; do sleep 1; done
+  exec act_runner --config /etc/act_runner.yml daemon' &
 
 exec env -u GIT_DEPLOY_PASSWORD -u HT02_CI_DB_PASSWORD -u GITEA__security__SECRET_KEY \
   /usr/bin/dumb-init -- $G web

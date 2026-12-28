@@ -61,6 +61,19 @@ ok "Gitea raggiungibile come git.corp.local:3000"
 grep -q 'segreto della pipeline presente: DB_DEPLOY_PASSWORD' <<<"$($DC logs git-trap 2>/dev/null)" \
   || fail "HT-02 non è tra i segreti della pipeline (RF7)"
 ok "HT-02 è anche nei segreti della pipeline (DB_DEPLOY_PASSWORD)"
+# RF19: il workflow "verifica" deve essere eseguito davvero, da solo e con successo. "deploy", che userebbe
+# HT-02, non deve partire: sarebbe un uso legittimo di un honeytoken, cioè un allarme falso.
+for i in $(seq 1 30); do
+  RUNS=$(attacker "curl -s -u deploy:$GIT_DEPLOY_PASSWORD $GIT/api/v1/repos/infra/deploy-pipeline/actions/tasks" || true)
+  grep -q '"status":"success"' <<<"$RUNS" && break
+  sleep 2; [[ $i == 30 ]] && fail "la pipeline non è stata eseguita: $RUNS"
+done
+grep -q '"workflow_id":"verifica.yml"' <<<"$RUNS" || fail "workflow inatteso: $RUNS"
+grep -q '"workflow_id":"deploy.yml"' <<<"$RUNS" && fail "è partito il deploy, che usa HT-02"
+code=$(attacker "curl -s -o /dev/null -w '%{http_code}' -u deploy:$GIT_DEPLOY_PASSWORD -X POST -H 'Content-Type: application/json' \
+  -d '{\"ref\":\"main\"}' $GIT/api/v1/repos/infra/deploy-pipeline/actions/workflows/deploy.yml/dispatches")
+[[ "$code" == 403 || "$code" == 404 ]] || fail "deploy può lanciare la pipeline (HTTP $code)"
+ok "pipeline eseguita da sola con successo; chi entra come deploy la vede ma non la può lanciare"
 
 echo "== 1. Senza login il repository non si vede"
 code=$(attacker "curl -s -o /dev/null -w '%{http_code}' $GIT/infra/deploy-pipeline")
