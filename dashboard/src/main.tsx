@@ -1,4 +1,4 @@
-import '@fontsource-variable/archivo/wdth.css'
+import '@fontsource-variable/source-serif-4/opsz.css'
 import './style.css'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'

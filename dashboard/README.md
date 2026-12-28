@@ -20,6 +20,6 @@ Colori: magenta solo per il percorso dell'attaccante, miele solo per gli honeyto
 Logo per relazione e presentazione: `docs/logo/`.
 
 Il testo che arriva dagli attaccanti si mostra sempre come testo, mai come HTML (RS2). Il carattere
-Archivo (licenza OFL) è dentro l'immagine: la pagina non scarica niente da Internet.
+Source Serif 4 (licenza OFL) è dentro l'immagine: la pagina non scarica niente da Internet.
 
 `npm test` esegue i test, `npm run build` prepara la pagina.
