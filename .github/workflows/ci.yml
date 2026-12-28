@@ -49,7 +49,9 @@ jobs:
       - run: >-
           ./mvnw -B -DskipTests -pl common,collector,ssh-proxy,orchestrator,api -am
           package org.owasp:dependency-check-maven:12.1.0:aggregate -DfailBuildOnCVSS=7
-          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
+          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY -DossindexAnalyzerEnabled=false
+        # La fonte delle vulnerabilità è il database NVD (chiave nel segreto NVD_API_KEY). Sonatype
+        # OSS Index è spento: da quando chiede un account risponde 401 e fa fallire l'analisi.
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
   segreti:
