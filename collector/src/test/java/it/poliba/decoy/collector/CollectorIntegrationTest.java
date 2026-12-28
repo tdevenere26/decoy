@@ -64,6 +64,7 @@ class CollectorIntegrationTest {
         r.add("decoy.collector.tokens[git-01]", () -> GIT);
         r.add("decoy.collector.tokens[ssh-01]", () -> SSH);
         r.add("decoy.collector.max-records", () -> 200);
+        r.add("decoy.collector.max-body-bytes", () -> 1048576);
         // la correlazione ha i suoi test (CorrelationIntegrationTest): qui resta spenta, così non
         // modifica gli eventi mentre questi test li contano e li cancellano
         r.add("decoy.correlation.enabled", () -> false);
@@ -284,5 +285,17 @@ class CollectorIntegrationTest {
         } finally {
             db.sql("ALTER TABLE events DROP CONSTRAINT prova").update();
         }
+    }
+
+    @Test
+    void unaRafficaComeQuelleDiFluentBitEntraTutta() throws Exception {
+        // Fluent Bit 5.2.2 riempie blocchi da circa 2 MB: misurate 10.615 righe in una richiesta. Con un
+        // 413 le scarterebbe tutte. Qui max-records è 200 per le altre prove: conta il valore vero.
+        java.util.Properties vere = new java.util.Properties();
+        try (InputStream in = getClass().getResourceAsStream("/application.properties")) {
+            vere.load(in);
+        }
+        assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-records")) >= 40_000);
+        assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-body-bytes")) >= 8 * 1024 * 1024);
     }
 }
