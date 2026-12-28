@@ -32,8 +32,8 @@
     },
     "trap_type": {
       "type": "string",
-      "enum": ["web", "ssh", "db", "git"],
-      "description": "Categoria della trappola"
+      "pattern": "^[a-z][a-z0-9]{1,9}$",
+      "description": "Categoria della trappola (web, ssh, db, git...); un tipo nuovo non richiede di cambiare questo schema (RF2)"
     },
     "event_type": {
       "type": "string",

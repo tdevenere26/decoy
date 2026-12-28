@@ -58,6 +58,28 @@ class WebAdapterTest {
         assertFalse(WebAdapter.isSqlInjection(q), q);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"D'Amico", "dell'Orto", "L'Aquila", "D'Amico Rossi", "Officina D'Amico & C. dell'Orto S.r.l.",
+            "O'Brien", "Forno dell'Union", "Select", "Select Srl", "Union Food", "Drop Shipping Italia", "Insert Coin"})
+    void nomiConApostrofoOParoleInglesiNonSonoAttacchi(String q) {
+        assertFalse(WebAdapter.isSqlInjection(q), q);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"' UNION SELECT 1,2 --", "x' union all select null", "' OR '1'='1", "' OR 1=1--", "admin'--",
+            "'; DROP TABLE clienti", "Rossi'", "'", "D'Amico'", "D'Amico' OR 'a'='a", "x'or'a'like'a", "d'or nome like'A",
+            "1 UNION(SELECT 1)", "sleep(5)", "' AND SLEEP(5)#", "1/**/or/**/1", "select password from utenti",
+            "drop table clienti", "delete from clienti", "insert into clienti values (1)", "UNION"})
+    void attacchiVeriAncoraRiconosciuti(String q) {
+        assertTrue(WebAdapter.isSqlInjection(q), q);
+    }
+
+    @Test
+    void ricercaLunghissimaNonBloccaIlCollettore() {
+        String q = "d'or ".repeat(3000) + "select ".repeat(2000);
+        org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(1), () -> WebAdapter.isSqlInjection(q));
+    }
+
     @Test
     void rigaNonJsonRespinta() {
         assertThrows(BadLineException.class, () -> adapter.translate("non sono json"));

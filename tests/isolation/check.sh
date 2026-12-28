@@ -255,7 +255,7 @@ git-trap      decoy-net              git-logs
 attacker      decoy-net              -
 orchestrator  decoy-net              -
 mgmt-canary   mgmt-net               -
-collector     events-net,mgmt-net    -
+collector     events-net,mgmt-net    anchors
 events-db     events-net             events-data
 log-shipper   mgmt-net               db-logs:ro,git-logs:ro,shipper-state,ssh-logs:ro,web-logs:ro
 api-db-role   events-net             -
