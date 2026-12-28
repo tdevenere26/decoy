@@ -68,7 +68,7 @@ jobs:
             tests/isolation/check.sh tests/hardening/check.sh \
             tests/e2e/ssh-recording.sh tests/e2e/web-db.sh tests/e2e/git-pipeline.sh \
             tests/e2e/ssh-honeytoken.sh tests/e2e/raccolta-eventi.sh tests/e2e/correlazione.sh \
-            tests/e2e/dashboard.sh collector/db/api-ro.sh \
+            tests/e2e/dashboard.sh collector/db/ruoli/api-ro.sh \
             traps/ssh/entrypoint.sh traps/git/entrypoint.sh traps/db/initdb/02-ruoli.sh
 
   # Ogni job ha la sua macchina, il suo progetto Compose e la sua sottorete (le stesse che gli

@@ -18,7 +18,7 @@ capiva che non c'era nessuna vulnerabilità. Ora:
 ### 2. Ruolo `api_ro` anche su un database eventi già esistente
 
 Prima il ruolo si creava solo al primo avvio del database eventi (volume vuoto): in un laboratorio
-avviato prima della dashboard l'API rispondeva 500. Ora `collector/db/api-ro.sh` è ripetibile
+avviato prima della dashboard l'API rispondeva 500. Ora `collector/db/ruoli/api-ro.sh` è ripetibile
 (crea il ruolo se manca, riallinea password, limite di connessioni e permessi) e lo esegue il
 servizio una tantum `api-db-role`, prima dell'API, a ogni avvio. Così vale anche una nuova
 `API_DB_PASSWORD` nel `.env`.
@@ -45,6 +45,9 @@ fa partire il database eventi prima della dashboard, come un laboratorio già es
   database creato prima della dashboard
 - `isolation/check.sh`: 271 controlli, 0 FAIL (prima 187)
 - `raccolta-eventi.sh` e `hardening/check.sh` verdi (cambia l'immagine del database eventi)
+- `tests/collector/db-schema.sh` e `tests/collector/compose.sh` verdi. Il primo monta
+  `collector/db` come cartella di primo avvio: per questo lo script del ruolo sta in
+  `collector/db/ruoli/`, che PostgreSQL non esegue da solo
 - shellcheck pulito sui file nuovi
 
 ### Nota sulla prova della password
