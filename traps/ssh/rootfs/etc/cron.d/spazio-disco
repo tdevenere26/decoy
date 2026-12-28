@@ -1,0 +1,2 @@
+# Spazio occupato, per la pagina di stato
+*/10 * * * * root df -h / | tail -n 1 >> /var/log/spazio-disco.log

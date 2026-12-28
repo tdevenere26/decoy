@@ -11,7 +11,8 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/decoy-entrypoint.sh
 USER 1000:1000
 
 # Configurazione di Gitea (non segreta). Ogni variabile GITEA__sezione__CHIAVE diventa una riga
-# di app.ini all'avvio. Tutto ciò che non serve all'esca è spento: SSH, iscrizioni, Actions,
+# di app.ini all'avvio. Actions è acceso perché la pipeline ha un segreto (HT-02, RF7), ma nessun runner è
+# registrato: nessun workflow viene eseguito. Il resto che non serve all'esca è spento: SSH, iscrizioni,
 # migrazioni, pacchetti; i webhook non possono chiamare nessun indirizzo; gli utenti normali non
 # possono creare repository né organizzazioni. I log non ruotano: sono evidenze.
 ENV GITEA__security__INSTALL_LOCK=true \
@@ -23,7 +24,7 @@ ENV GITEA__security__INSTALL_LOCK=true \
     GITEA__server__OFFLINE_MODE=true \
     GITEA__service__DISABLE_REGISTRATION=true \
     GITEA__service__REQUIRE_SIGNIN_VIEW=true \
-    GITEA__actions__ENABLED=false \
+    GITEA__actions__ENABLED=true \
     GITEA__repository__DISABLE_MIGRATIONS=true \
     GITEA__security__ALLOWED_HOST_LIST=none \
     GITEA__repository__MAX_CREATION_LIMIT=0 \
