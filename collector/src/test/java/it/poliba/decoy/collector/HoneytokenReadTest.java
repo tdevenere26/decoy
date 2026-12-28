@@ -72,6 +72,13 @@ class HoneytokenReadTest {
     }
 
     @Test
+    void rigaDigitataNellaShellConIlPercorsoELetturaLOutputNo() {
+        String p = "{\"stream\":\"%s\",\"seq\":3,\"text\":\"cat /opt/backup/backup.conf\"}";
+        assertEquals("HT-03 T1552.001", read("ssh", "ssh_command", p.formatted("input")));
+        assertEquals("- -", read("ssh", "ssh_command", p.formatted("output"))); // lo cita l'esca, non lo legge nessuno
+    }
+
+    @Test
     void shellInterattivaELoginNonSonoLetture() {
         assertEquals("- -", read("ssh", "ssh_session_state", "{\"command\":null,\"pty\":true}"));
         assertEquals("- -", read("ssh", "login_success", "{\"username\":\"admin\"}"));

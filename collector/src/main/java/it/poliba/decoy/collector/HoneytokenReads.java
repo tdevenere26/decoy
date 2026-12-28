@@ -23,7 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li>web: download riuscito del documento;
  *   <li>ssh: comando che contiene il percorso del file. L'esito del comando non si conosce ancora
  *       quando la sessione si apre: se l'evento lo riporta (exit) e non è 0, non è una lettura.
- *       Dentro una shell interattiva i comandi non si vedono (resta la registrazione);
+ *       Dentro una shell interattiva vale la riga digitata, se il proxy la invia (stream "input",
+ *       RF31); l'output non conta, il percorso potrebbe scriverlo l'esca;
  *   <li>git: pagina (o API) del repository con stato 200, oppure clone.
  * </ul>
  * Se nello stesso posto ci sono più honeytoken l'evento riporta il primo; la correlazione
@@ -79,7 +80,8 @@ public class HoneytokenReads {
             case "web" -> "web.download".equals(text(payload, "source_type"))
                     && payload.path("found").asBoolean(false) && !payload.path("blocked").asBoolean(false)
                     && endsWithPath(text(payload, "path"), place);
-            case "ssh" -> payload.path("exit").asInt(0) == 0 && mentions(text(payload, "command"), place);
+            case "ssh" -> payload.path("exit").asInt(0) == 0 && (mentions(text(payload, "command"), place)
+                    || "input".equals(text(payload, "stream")) && mentions(text(payload, "text"), place));
             case "git" -> "GET".equals(text(payload, "method")) && payload.path("status").asInt(0) == 200
                     && !"push".equals(text(payload, "action")) && insideRepository(text(payload, "path"), place);
             default -> false;
