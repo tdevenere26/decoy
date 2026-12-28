@@ -32,7 +32,11 @@ on:
       - tests/e2e/ssh-honeytoken.sh
       - tests/e2e/raccolta-eventi.sh
       - tests/e2e/correlazione.sh
+      - tests/e2e/dashboard.sh
       - log-shipper/**
+      - compose.dashboard.yml  # la prova di confinamento copre anche API e dashboard
+      - api/**
+      - dashboard/**
   workflow_dispatch:     # pulsante "Run workflow" per lanciarla a mano
 
 # Il token di GitHub può solo leggere il repository: le esche sono codice volutamente vulnerabile.
@@ -64,6 +68,7 @@ jobs:
             tests/isolation/check.sh tests/hardening/check.sh \
             tests/e2e/ssh-recording.sh tests/e2e/web-db.sh tests/e2e/git-pipeline.sh \
             tests/e2e/ssh-honeytoken.sh tests/e2e/raccolta-eventi.sh tests/e2e/correlazione.sh \
+            tests/e2e/dashboard.sh collector/db/ruoli/api-ro.sh \
             traps/ssh/entrypoint.sh traps/git/entrypoint.sh traps/db/initdb/02-ruoli.sh
 
   # Ogni job ha la sua macchina, il suo progetto Compose e la sua sottorete (le stesse che gli
@@ -91,10 +96,13 @@ jobs:
       # finiscono nelle immagini, arrivano ai container all'avvio)
       - name: Costruzione delle immagini
         run: >-
-          docker compose --progress plain --env-file .env.example --profile tools
+          docker compose --progress plain --env-file .env.example
+          -f docker-compose.yml -f compose.dashboard.yml --profile tools
           build ssh-trap ssh-proxy db-trap web-panel git-trap attacker collector events-db log-shipper
+          api dashboard
       # Senza .env lo script usa credenziali di prova. Prova completa: reti, raccolta degli
-      # eventi, socket Docker, Internet e host (su Linux anche ogni indirizzo della macchina).
+      # eventi, API e dashboard, socket Docker, Internet e host (su Linux anche ogni indirizzo
+      # della macchina).
       - name: Prova di confinamento
         run: bash tests/isolation/check.sh
       - name: Pubblica il report
@@ -136,7 +144,9 @@ jobs:
       # script le costruirebbero con -q, che in caso di errore nasconde il messaggio vero.
       - name: Costruzione delle immagini
         id: build
-        run: docker compose --progress plain --env-file .env.example --profile tools build
+        run: >-
+          docker compose --progress plain --env-file .env.example
+          -f docker-compose.yml -f compose.dashboard.yml --profile tools build
       # ogni script imposta il suo progetto e la sua sottorete. Se uno fallisce gli altri girano
       # comunque, così si vede subito se il problema è di una sola esca.
       - name: Esca SSH e registrazione delle sessioni
@@ -156,3 +166,6 @@ jobs:
       - name: Correlazione in allarmi (attacco web, pivot SSH con HT-03, navigazione normale)
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/correlazione.sh
+      - name: API e dashboard (login, sola lettura, ruolo api_ro anche su un database già esistente)
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: bash tests/e2e/dashboard.sh
