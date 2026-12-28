@@ -7,7 +7,10 @@
 #  4. il ruolo api_ro con cui l'API legge il database non può scrivere né leggere i token delle
 #     trappole o il valore degli honeytoken;
 #  5. API e dashboard non sono su mgmt-net, e dalla rete delle esche non si raggiungono né si
-#     risolvono.
+#     risolvono;
+#  6. il ruolo api_ro si prepara anche su un database eventi creato prima della dashboard
+#     (laboratorio già esistente), il servizio che lo prepara si può ripetere e una nuova
+#     API_DB_PASSWORD vale al riavvio.
 # Progetto Compose separato ("decoy-e2e-dash", sottorete .11, porta 13000): non tocca il laboratorio.
 # Uso:  bash tests/e2e/dashboard.sh   (KEEP=1 per lasciarlo acceso, SKIP_BUILD=1 se già costruito)
 set -euo pipefail
@@ -26,9 +29,21 @@ cleanup() { [[ "${KEEP:-0}" == 1 ]] || $DC --profile tools down -v >/dev/null 2>
 trap cleanup EXIT
 sql() { $DC exec -T events-db psql -U collector -d decoy_events -tAc "$1"; }
 as_api_ro() { $DC exec -T -e PGPASSWORD="$API_DB_PASSWORD" events-db psql -h 127.0.0.1 -U api_ro -d decoy_events -tAc "$1" 2>&1; }
+# Dentro il container del database 127.0.0.1 è "trust" (immagine ufficiale): la password lì non
+# conta. Per provare la password ci si collega dalla rete, da events-net, come fa l'API.
+api_ro_net() { # password query
+  $DC run --rm -T --no-deps --entrypoint psql -e PGPASSWORD="$1" api-db-role \
+    -h events-db -U api_ro -d decoy_events -tAc "$2" 2>&1 | grep -v '^ *Container ' || true
+}
 
 echo "== Avvio di database eventi, API e dashboard (progetto $COMPOSE_PROJECT_NAME)"
 [[ "${SKIP_BUILD:-0}" == 1 ]] || $DC build -q events-db api dashboard
+# Come un laboratorio già esistente: il database eventi parte prima, SENZA il file della
+# dashboard, e crea il suo volume; api_ro non esiste ancora.
+docker compose --env-file .env.example up -d events-db >/dev/null
+for _ in $(seq 1 30); do sql 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+[[ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname = 'api_ro'")" == 0 ]] \
+  || fail "prova non valida: api_ro esiste già prima della dashboard"
 $DC up -d events-db api dashboard >/dev/null
 code=""
 for _ in $(seq 1 60); do
@@ -79,5 +94,18 @@ if $DC --profile tools run --rm -T attacker bash -c \
   fail "dalla rete delle esche si raggiunge o si risolve l'API o la dashboard"
 fi
 ok "dalla rete delle esche API e dashboard non si risolvono né si raggiungono"
+
+echo "== 6. Ruolo api_ro su un laboratorio già esistente, ripetibile, password nuova"
+[[ "$($DC ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep '^api-db-role ')" == "api-db-role exited 0" ]] \
+  || fail "il servizio api-db-role non è terminato con successo"
+$DC run --rm -T api-db-role >/dev/null || fail "api-db-role ripetuto fallisce"
+OLD_PW=$API_DB_PASSWORD
+API_DB_PASSWORD="dash-api-nuova-$RANDOM$RANDOM"
+$DC run --rm -T -e API_DB_PASSWORD="$API_DB_PASSWORD" api-db-role >/dev/null || fail "api-db-role con la password nuova fallisce"
+[[ "$(api_ro_net "$API_DB_PASSWORD" 'SELECT 1')" == 1 ]] || fail "la password nuova di api_ro non vale"
+grep -q 'password authentication failed' <<<"$(api_ro_net "$OLD_PW" 'SELECT 1')" \
+  || fail "la password vecchia di api_ro vale ancora"
+grep -q 'permission denied' <<<"$(as_api_ro "SELECT value FROM honeytokens")" || fail "dopo la ripetizione api_ro legge il valore degli honeytoken"
+ok "creato su un database già esistente; ripetibile; la password nuova sostituisce la vecchia"
 
 echo "PASS"
