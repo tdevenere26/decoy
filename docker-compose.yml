@@ -191,6 +191,7 @@ services:
       EVENTS_DB_USER: collector
       EVENTS_DB_PASSWORD: ${EVENTS_DB_PASSWORD:-}
       COLLECTOR_ADMIN_TOKEN: ${COLLECTOR_ADMIN_TOKEN:-}   # API degli honeytoken; vuoto = chiusa
+      EVENTS_RETENTION: ${EVENTS_RETENTION:-PT0S}         # conservazione (RS15), es. P90D; PT0S = spenta
       COLLECTOR_TOKEN_WEB: ${COLLECTOR_TOKEN_WEB:-}
       COLLECTOR_TOKEN_SSH: ${COLLECTOR_TOKEN_SSH:-}
       COLLECTOR_TOKEN_DB: ${COLLECTOR_TOKEN_DB:-}
@@ -198,6 +199,8 @@ services:
     <<: *minimi-privilegi                # utente normale, nessuna capability
     read_only: true
     tmpfs: [/tmp:size=64m]               # cartella di lavoro di Tomcat
+    volumes:
+      - anchors:/anchors                 # ancore della catena d'integrità, fuori dal database (RS6)
     cpus: 1
     mem_limit: 768m
     pids_limit: 200
@@ -315,3 +318,4 @@ volumes:
   ssh-logs:
   events-data:
   shipper-state:
+  anchors:
