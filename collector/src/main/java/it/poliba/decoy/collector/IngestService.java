@@ -31,7 +31,7 @@ public class IngestService {
     private static final Logger LOG = LoggerFactory.getLogger(IngestService.class);
     private static final char REPLACEMENT = '\uFFFD';
     /** Motivi in cui la parte dopo ": " è scritta dal collettore; negli altri può venire dalla riga. */
-    private static final List<String> SAFE_REASONS = List.of("campo mancante: ", "honeytoken non nel catalogo: ",
+    private static final List<String> SAFE_REASONS = List.of("campo mancante: ",
             "non rispetta lo schema evento: ", "nessun adattatore per il tipo ");
 
     private final Map<String, LogAdapter> adapters = new HashMap<>();
@@ -39,10 +39,11 @@ public class IngestService {
     private final EventStore store;
     private final TechniqueMap techniques;
     private final HoneytokenReads reads;
+    private final HoneytokenLinks links;
     private final int maxLineChars;
 
     public IngestService(List<LogAdapter> adapters, EventSchema schema, EventStore store,
-            CollectorProperties props, TechniqueMap techniques, HoneytokenReads reads) {
+            CollectorProperties props, TechniqueMap techniques, HoneytokenReads reads, HoneytokenLinks links) {
         for (LogAdapter a : adapters) {
             if (this.adapters.put(a.trapType(), a) != null) {
                 throw new IllegalStateException("due adattatori per il tipo " + a.trapType());
@@ -52,6 +53,7 @@ public class IngestService {
         this.store = store;
         this.techniques = techniques;
         this.reads = reads;
+        this.links = links;
         this.maxLineChars = props.maxLineChars();
     }
 
@@ -128,6 +130,7 @@ public class IngestService {
         }
         HoneytokenReads.mark(e, source.trapType(), places); // prima: la sua tecnica vale più di quella del tipo
         techniques.apply(e);
+        links.mark(e); // dopo: aprire un link non è T1078, la tecnica degli altri usi di honeytoken
         List<String> errors = schema.validate(e);
         if (!errors.isEmpty()) {
             // solo i campi sbagliati: il messaggio della libreria può ripetere il valore

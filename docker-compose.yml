@@ -190,6 +190,7 @@ services:
       EVENTS_DB_URL: jdbc:postgresql://events-db:5432/decoy_events
       EVENTS_DB_USER: collector
       EVENTS_DB_PASSWORD: ${EVENTS_DB_PASSWORD:-}
+      COLLECTOR_ADMIN_TOKEN: ${COLLECTOR_ADMIN_TOKEN:-}   # API degli honeytoken; vuoto = chiusa
       COLLECTOR_TOKEN_WEB: ${COLLECTOR_TOKEN_WEB:-}
       COLLECTOR_TOKEN_SSH: ${COLLECTOR_TOKEN_SSH:-}
       COLLECTOR_TOKEN_DB: ${COLLECTOR_TOKEN_DB:-}
