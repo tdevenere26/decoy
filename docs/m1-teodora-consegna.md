@@ -172,11 +172,11 @@ Cosa dimostra ogni prova:
    fallisce al punto 1 e il banner va aggiornato. È un controllo, non un allineamento automatico.
 7. **Gitea, login sbagliato:** `access.log` registra IP e 401 ma non il nome utente, che è solo in
    `gitea.log` (non letto da Fluent Bit). Da decidere con M3.
-8. **Pipeline (RF19).** Il server Git reale parte da solo e la catena C lo attraversa; HT-02 è nella
-   cronologia e tra i segreti della pipeline. I workflow non vengono eseguiti: nessun runner è registrato.
-   Un'esecuzione userebbe HT-02 ogni notte, cioè un uso legittimo di un honeytoken e un allarme falso.
-9. **RS12 su Linux.** `ssh-trap` è root nel container; perché non lo sia sull'host serve Docker rootless o
-   `userns-remap` (vedi `tests/isolation/README.md`). Con Docker Desktop c'è già la macchina virtuale.
+8. **Pipeline (RF19).** Un runner nello stesso container di Gitea esegue da solo il workflow `verifica`
+   a ogni creazione dell'esca; la catena C ne controlla l'esito. Il workflow `deploy`, che usa HT-02, non parte
+   da solo di proposito: sarebbe un uso legittimo di un honeytoken e aprirebbe un allarme falso.
+9. **RS12 su Linux.** Per non avere root sull'host serve `userns-remap`, un'impostazione di Docker che il
+   progetto documenta e prova in CI ma non può imporre (vedi `tests/isolation/README.md`).
 
 ### Requisiti M1: stato
 
@@ -189,12 +189,12 @@ ramo indicato.
 | RF4 (login SSH con honeytoken) | provato: HT-04 (`ssh-honeytoken.sh`, `raccolta-eventi.sh`) |
 | RF5 (registrazione delle sessioni) | provato (`ssh-recording.sh`); replay in M4 |
 | RF7 (honeytoken in repository, segreti, configurazione) | provato (`git-pipeline.sh`, `ssh-honeytoken.sh`) |
-| RF19 (server Git della pipeline avviato da solo) | provato con la catena C; i workflow non vengono eseguiti (limite 8) |
+| RF19 (pipeline avviata da sola) | provato: workflow eseguito dal runner (`git-pipeline.sh`, catena C) |
 | RF26 (ambiente credibile) | provato (`ssh-honeytoken.sh`, passo 8) |
 | RF27 (SQL injection nel login, path traversal) | provato (`web-db.sh` 2b, catena A) |
 | RF31 (comandi e output in tempo reale) | provato (`ProxyServerTest`, `raccolta-eventi.sh`) |
 | RS1, RS7 (niente Internet, confinamento) | provato (`check.sh`) |
-| RS12 (non privilegiati, non root) | provato in parte: limite 9 per Linux |
+| RS12 (non privilegiati, non root sull'host) | provato (`hardening/check.sh`); su Linux con `userns-remap`, in CI (limite 9) |
 | RS13, RS14 (limiti, ripristino dopo ogni catena) | provato (`hardening/check.sh`, `chains.sh`) |
 | RS15 (conservazione) | provato per le registrazioni (`RecordingRetentionTest`) e per gli eventi (M3) |
 | RS17 (mascheramento) | provato per gli eventi e il log del database; registrazioni escluse (limite 2) |
@@ -213,8 +213,7 @@ ramo indicato.
 - 8 prove automatiche (unità, e2e, isolamento, hardening), ognuna con controlli positivi.
 - Root nell'esca non vede né altera registrazioni ed eventi SSH.
 - Log non persi a collettore spento, nessun doppione, nessuna password negli eventi.
-- Limiti: dati digitati nelle registrazioni, log delle esche alterabili dal root dell'esca, workflow
-  della pipeline non eseguiti.
+- Limiti: dati digitati nelle registrazioni, log delle esche alterabili dal root dell'esca.
 
 ## Scaletta della demo (circa 2 minuti, laboratorio locale)
 

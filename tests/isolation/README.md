@@ -106,6 +106,10 @@ RS12 chiede un utente non root **sull'host**. Dipende da come è installato Dock
 
 - **Docker Desktop (Mac, Windows):** i container girano in una macchina virtuale; il root di un
   container non è mai il root del computer.
-- **Linux:** serve Docker rootless oppure `"userns-remap": "default"` in `/etc/docker/daemon.json`. Non si
-  può imporre da `docker-compose.yml`. Con l'installazione standard, il root di `ssh-trap` è uid 0
-  anche per l'host, limitato dalle misure qui sopra: **limite dichiarato**, non provato in CI.
+- **Linux:** serve la rimappatura degli utenti: `"userns-remap": "default"` in `/etc/docker/daemon.json`, poi
+  `sudo systemctl restart docker`. Le immagini e i volumi già presenti restano nella vecchia cartella e
+  vanno ricostruiti. È un'impostazione di Docker, non si può scrivere in `docker-compose.yml`.
+  **Provato in CI** (job `hardening`): con la rimappatura nessun processo delle esche è root sull'host,
+  nemmeno `sshd`, e login, limiti e ripristino funzionano.
+- **Linux senza rimappatura:** `tests/hardening/check.sh` lo segnala con `[LIMITE]`. Il root di `ssh-trap` è
+  uid 0 anche per l'host, limitato dalle misure della tabella.
