@@ -129,6 +129,26 @@ for s in web-panel git-trap db-trap; do
 done
 ok "pannello, Gitea e database esca girano come utenti non root"
 
+# RS12, visto dal computer: con quale utente dell'HOST girano i processi. Si può leggere solo su Linux; con
+# Docker Desktop i container stanno in una macchina virtuale e i loro processi sull'host non esistono.
+# REQUIRE_USERNS=1 (nella CI) pretende la rimappatura degli utenti: anche il root di sshd deve
+# essere un utente qualunque dell'host. Senza, l'esca SSH è il limite dichiarato nel README.
+if [[ "$(uname -s)" == Linux ]]; then
+  for s in "${TRAPS[@]}"; do
+    uid=$(awk '/^Uid/ {print $3}' "/proc/$(insp "$s" '{{.State.Pid}}')/status" 2>/dev/null || true)
+    [[ "$uid" =~ ^[0-9]+$ ]] || fail "prova non valida: utente dell'host di $s non letto"
+    if [[ "$uid" == 0 ]]; then
+      [[ "${REQUIRE_USERNS:-0}" != 1 && "$s" == ssh-trap ]] || fail "$s gira come root anche sull'host (RS12)"
+      echo "  [LIMITE] $s è root anche sull'host: serve userns-remap o Docker rootless (tests/isolation/README.md)"
+    elif [[ "${REQUIRE_USERNS:-0}" == 1 && "$uid" -lt 100000 ]]; then
+      fail "$s: uid $uid sull'host, gli utenti non sono rimappati"
+    fi
+  done
+  [[ "${REQUIRE_USERNS:-0}" != 1 ]] || ok "utenti rimappati: nessun processo delle esche è root sull'host, nemmeno sshd"
+elif [[ "${REQUIRE_USERNS:-0}" == 1 ]]; then
+  fail "REQUIRE_USERNS si può provare solo su Linux"
+fi
+
 echo "== 1b. Nessuna password o honeytoken nelle immagini"
 # Le password arrivano all'avvio (variabili d'ambiente), mai al momento della costruzione: nelle
 # immagini non deve esserci nessuno dei valori usati qui né di quelli di .env.example. Si cerca
