@@ -298,7 +298,7 @@ networks:
       config:
         - subnet: ${SSH_BACKEND_SUBNET:-10.89.0.0/29}
   mgmt-net: *rete-isolata
-  events-net: *rete-isolata   # solo collettore <-> database eventi
+  events-net: *rete-isolata   # solo collettore e API della dashboard <-> database eventi
   # Rete verso il computer per la dashboard (la collega Arianna): NON interna, perché da qui la
   # dashboard pubblica la sua porta. Senza subnet fissa: ogni progetto Compose (laboratorio,
   # test, CI) ne crea una sua, e con una subnet fissa il secondo progetto avviato non partirebbe.
