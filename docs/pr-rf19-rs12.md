@@ -1,6 +1,6 @@
 ## RF19 e RS12: pipeline eseguita davvero, nessun root sull'host
 
-I due requisiti rimasti parziali nella PR precedente. Va unita dopo quella (`m1/completamento`).
+Dettagli dei due requisiti, parte della PR `m1/completamento`.
 
 ### RF19: la pipeline-esca parte da sola
 
