@@ -1,0 +1,20 @@
+# Aggiunte al docker-compose.yml per la prova delle catene (tests/e2e/chains.sh, RF20 e RF21).
+# Si usa insieme al file principale:  COMPOSE_FILE=docker-compose.yml:tests/e2e/compose.chains.yaml
+#
+# Ogni catena parte da un indirizzo diverso, scelto dallo script: così gli allarmi di una non si
+# confondono con quelli di un'altra. "docker compose run" non ha un'opzione --ip: l'indirizzo si
+# scrive qui, preso dalla variabile RUNNER_IP, e per usarlo la rete deve avere una sottorete fissa.
+services:
+  orchestrator:
+    networks:
+      decoy-net:
+        ipv4_address: ${RUNNER_IP:-10.89.32.10}
+
+networks:
+  decoy-net:          # resta interna e "isolated", come nel file principale
+    ipam:
+      config:
+        - subnet: 10.89.32.0/24
+          # Le esche prendono un indirizzo da qui (.128-.255). Quelli dei runner (.11-.127) restano
+          # fuori: Docker non può assegnarli a un'altra esca mentre un runner è spento.
+          ip_range: 10.89.32.128/25
