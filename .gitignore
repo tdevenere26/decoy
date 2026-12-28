@@ -11,6 +11,16 @@ recordings/
 dashboard/node_modules/
 dashboard/dist/
 
+# relazione: file prodotti dalla compilazione LaTeX (il PDF finale va nello ZIP della consegna)
+docs/*.aux
+docs/capitoli/*.aux
+docs/*.log
+docs/*.toc
+docs/*.out
+docs/*.fls
+docs/*.fdb_latexmk
+docs/main.pdf
+
 
 # reperti salvati da scripts/reset-esche.sh (contengono dati degli attacchi)
 evidenze/
