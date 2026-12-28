@@ -5,7 +5,7 @@ import { Replay, type Frame } from './Replay'
 type Row = Record<string, unknown>
 
 
-const PAGES = { events: 'Eventi', alarms: 'Allarmi', traps: 'Trappole', tokens: 'Token' } as const
+const PAGES = { events: 'Eventi', alarms: 'Allarmi', traps: 'Trappole', stats: 'Riepilogo', tokens: 'Token' } as const
 type Page = keyof typeof PAGES
 
 async function getJson<T>(url: string): Promise<T> {
