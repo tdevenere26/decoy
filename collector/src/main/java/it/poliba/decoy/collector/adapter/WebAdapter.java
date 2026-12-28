@@ -27,7 +27,7 @@ public class WebAdapter implements LogAdapter {
             "web.access.denied", "auth_denied");
 
     /**
-     * Regola per riconoscere una SQL injection nella ricerca. L'apostrofo da solo non basta: "D'Amico"
+     * Regola per riconoscere una SQL injection nella ricerca e nell'utente del login. L'apostrofo da solo non basta: "D'Amico"
      * e "L'Aquila" sono ricerche normali. È sospetto quando non sta tra due lettere (spaiato in
      * fondo, prima di uno spazio, di un numero...), quando ce ne sono due nella stessa parola, o
      * quando tra due apostrofi c'è una parola SQL. Le parole chiave contano solo dentro una
@@ -70,6 +70,8 @@ public class WebAdapter implements LogAdapter {
                 case "web.download" -> isTraversal(details) ? "path_traversal" : "page_view";
                 default -> throw new BadLineException("tipo di evento web sconosciuto: " + type);
             };
+        } else if (type.startsWith("web.login.") && isLoginInjection(details)) {
+            eventType = "sql_injection"; // RF27: anche il login del pannello è vulnerabile
         }
 
         ObjectNode e = Events.event(ts, eventType, Events.text(n, "src_ip"));
@@ -78,6 +80,16 @@ public class WebAdapter implements LogAdapter {
         payload.put("source_type", type);
         e.set("payload", payload);
         return Optional.of(e);
+    }
+
+    /**
+     * SQL injection nel login: dal testo dell'utente, oppure segnalata dal pannello per la password,
+     * di cui non arriva mai il testo (RS17).
+     */
+    private static boolean isLoginInjection(JsonNode details) {
+        JsonNode inPassword = details.get("password_injection");
+        return (inPassword != null && inPassword.asBoolean())
+                || isSqlInjection(Events.optText(details, "username"));
     }
 
     static boolean isSqlInjection(String q) {

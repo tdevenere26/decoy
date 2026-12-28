@@ -27,6 +27,20 @@ class WebAdapterTest {
                 "path_traversal", "page_view", "logout", "auth_denied"), types);
     }
 
+    private String loginType(String type, String details) {
+        return adapter.translate("{\"ts\":\"2026-12-28T10:00:00Z\",\"type\":\"" + type + "\",\"src_ip\":\"10.89.2.5\","
+                + "\"details\":" + details + "}").orElseThrow().get("event_type").asString();
+    }
+
+    @Test
+    void sqlInjectionNelLogin() {
+        assertEquals("sql_injection", loginType("web.login.success", "{\"username\":\"admin' --\",\"utente\":\"admin\"}"));
+        assertEquals("sql_injection", loginType("web.login.failed", "{\"username\":\"x' OR '1'='1\"}"));
+        assertEquals("sql_injection", loginType("web.login.success", "{\"username\":\"admin\",\"password_injection\":true}"));
+        assertEquals("login_attempt", loginType("web.login.failed", "{\"username\":\"n.d'amico\"}"));
+        assertEquals("login_success", loginType("web.login.success", "{\"username\":\"l.caputo\"}"));
+    }
+
     @Test
     void campiComuniDallaRiga() {
         ObjectNode e = translateAll().get(0);

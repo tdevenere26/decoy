@@ -49,6 +49,16 @@ attacker "curl -s -d 'username=admin&password=admin123' $WEB/login" | grep -q "C
   || fail "login sbagliato non rifiutato"
 ok "rifiutato"
 
+echo "== 2b. SQL injection nel login (RF27): si entra come admin senza password"
+OUT=$(attacker "
+  curl -s -c /tmp/j --data-urlencode \"username=admin' --\" -d 'password=x' $WEB/login -o /dev/null -w '%{http_code}\n'
+  curl -s -b /tmp/j $WEB/clienti -o /dev/null -w '%{http_code}\n'
+  curl -s --data-urlencode 'username=admin' --data-urlencode \"password=Segreta-77' OR '1'='1\" $WEB/login -o /dev/null -w '%{http_code}\n'
+  curl -s --data-urlencode 'username=admin' --data-urlencode \"password=Segreta-78' sbagliata\" $WEB/login -o /dev/null -w '%{http_code}\n'
+")
+[[ "$(tr -d '\r' <<<"$OUT" | xargs)" == "302 200 302 200" ]] || fail "SQL injection nel login: attesi 302 200 302 200, ottenuti $(xargs <<<"$OUT")"
+ok "nel campo utente e nel campo password; una query sbagliata non mostra errori del database"
+
 echo "== 3. SQL injection: estraggo le password del pannello"
 # La ricerca richiede una sessione: l'attaccante entra con un account a bassi privilegi
 # (l.caputo, magazzino) e con la UNION legge la tabella utenti_pannello, admin compreso.
@@ -123,24 +133,27 @@ for t in web.access.denied web.login.failed web.login.success web.search web.dow
 done
 echo "$EV" | grep -q 'UNION SELECT' || fail "il payload della SQL injection non è nell'evento"
 echo "$EV" | grep -q '../../../etc/passwd' || fail "il path traversal non è nell'evento"
-echo "$EV" | grep -q 'admin123' && fail "una password tentata è finita negli eventi"
+echo "$EV" | grep -qE 'admin123|Segreta-7' && fail "una password tentata è finita negli eventi"
+grep -q "\"username\":\"admin' --\"" <<< "$EV" || fail "la SQL injection nel login non è nell'evento"
+grep -q '"password_injection":true' <<< "$EV" || fail "la SQL injection nella password non è segnalata"
 ok "accesso negato, login fallito/riuscito, ricerca con UNION, download con ../ (nessuna password)"
 
 echo "== 10. Il log del database"
 DBLOG=$($DC exec -T db-trap sh -c 'cat /var/log/decoy/db/*.json 2>/dev/null')
 echo "$DBLOG" | grep -q 'password authentication failed for user \\"backup\\"' || fail "manca l'autenticazione fallita"
 echo "$DBLOG" | grep -q 'connection authorized: user=backup' || fail "manca l'accesso con HT-01"
-echo "$DBLOG" | grep -q 'UNION SELECT' || fail "manca la query iniettata nel log del database"
+echo "$DBLOG" | grep -q 'connection authorized: user=panel_app' || fail "mancano gli accessi del pannello"
 echo "$DBLOG" | grep -q 'pg_hba.conf rejects connection' || fail "manca il rifiuto del superuser"
-ok "nel log JSON: login fallito, accesso con HT-01, query iniettata, superuser rifiutato"
+ok "nel log JSON: login fallito, accesso con HT-01, accessi del pannello, superuser rifiutato"
 
 echo "== 10b. Le password provate sul pannello non finiscono nel log del database (RS17)"
-for pw in admin123 Primavera26 "$STOLEN"; do
+# la query di login è concatenata: contiene la password. Per questo le query del pannello, anche quelle
+# sbagliate, non vanno nel log del database; la SQL injection è per intero negli eventi del pannello
+for pw in admin123 Primavera26 Segreta-77 Segreta-78 "$STOLEN"; do
   if grep -qF -- "$pw" <<< "$DBLOG"; then fail "password del pannello in chiaro nel log del database: $pw"; fi
 done
-grep -q 'WHERE username = \$1 AND password = \$2' <<< "$DBLOG" || fail "la query di login non è più nel log"
-grep -q 'UNION SELECT 0, username, password, ruolo' <<< "$DBLOG" || fail "la SQL injection non è più nel log"
-ok "nel log ci sono la query di login e la SQL injection, ma nessuna password"
+if grep -q 'FROM utenti_pannello WHERE' <<< "$DBLOG"; then fail "la query di login è nel log del database"; fi
+ok "nessuna password e nessuna query di login nel log del database, nemmeno dopo un errore di sintassi"
 
 echo "== 11. Limiti di risorse sulle esche (con HT-01 il timeout si può azzerare)"
 for s in db-trap web-panel; do
