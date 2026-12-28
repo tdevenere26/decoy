@@ -19,10 +19,13 @@ import tools.jackson.databind.node.ObjectNode;
  *       (RF4, per esempio svc-backup con HT-04), {@code honeytoken_used} con il token e il posto in
  *       cui era stato piazzato (catalogo);
  *   <li>{@code ssh.session.open} / {@code ssh.session.close}: {@code ssh_session_state}, con lo
- *       stato ("aperta"/"chiusa") e il nome della registrazione .cast.
+ *       stato ("aperta"/"chiusa") e il nome della registrazione .cast;
+ *   <li>{@code ssh.input} / {@code ssh.output} (RF31): {@code ssh_command}, durante la sessione;
+ *       nel payload {@code stream} ("input" = riga digitata, "output" = testo dell'esca),
+ *       {@code seq} (ordine nella sessione) e {@code text}. Il proxy nasconde la riga digitata
+ *       dopo una richiesta di password.
  * </ul>
- * I comandi non vengono estratti: si registra il flusso del terminale (decisione #1), che si
- * rilegge dalla registrazione. session_id = identificativo della connessione: login, shell e
+ * La registrazione .cast resta la copia fedele del terminale (decisione #1). session_id = identificativo della connessione: login, shell e
  * chiusura della stessa connessione restano collegati.
  */
 @Component
@@ -63,6 +66,7 @@ public class SshAdapter implements LogAdapter {
                 state = "chiusa";
                 yield "ssh_session_state";
             }
+            case "ssh.input", "ssh.output" -> "ssh_command";
             default -> throw new BadLineException("tipo di evento ssh sconosciuto: " + type);
         };
         String ts;

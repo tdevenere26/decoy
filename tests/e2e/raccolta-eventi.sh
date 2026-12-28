@@ -93,6 +93,7 @@ cd /tmp && git clone -q http://deploy:$GIT_DEPLOY_PASSWORD@git.corp.local:3000/i
 sshpass -p sbagliata ssh $SSH_OPTS -o NumberOfPasswordPrompts=1 deploy@srv-backup-01 id >/dev/null 2>&1 || true
 sshpass -p '$ADMIN_PW' ssh $SSH_OPTS admin@srv-backup-01 'cat /opt/backup/backup.conf' >/dev/null
 sshpass -p '$HT04_SSH_PASSWORD' ssh $SSH_OPTS svc-backup@srv-backup-01 id >/dev/null
+printf 'hostname\nexit\n' | sshpass -p '$ADMIN_PW' ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR admin@srv-backup-01 >/dev/null
 hostname -i | awk '{print \$1}'
 EOS
 )
@@ -110,6 +111,8 @@ expect "db-01: password sbagliata" "trap_id = 'db-01' AND event_type = 'login_at
 expect "git-01: clone di infra/deploy-pipeline" "trap_id = 'git-01' AND event_type = 'git_access' AND details->>'repository' = 'infra/deploy-pipeline'"
 expect "ssh-01: login SSH sbagliato" "trap_id = 'ssh-01' AND event_type = 'login_attempt' AND details->>'username' = 'deploy'"
 expect "ssh-01: login con l'account honeytoken svc-backup (uso di HT-04)" "trap_id = 'ssh-01' AND event_type = 'honeytoken_used' AND honeytoken_id = 'HT-04'"
+expect "ssh-01: riga digitata nella shell, dal vivo (RF31)" "trap_id = 'ssh-01' AND event_type = 'ssh_command' AND details->>'stream' = 'input' AND details->>'text' = 'hostname'"
+expect "ssh-01: output del comando, dal vivo (RF31)" "trap_id = 'ssh-01' AND event_type = 'ssh_command' AND details->>'stream' = 'output' AND details->>'text' LIKE '%DB_HOST=db-prod.internal%'"
 expect "ssh-01: comando con registrazione" "trap_id = 'ssh-01' AND event_type = 'ssh_session_state' AND details->>'command' = 'cat /opt/backup/backup.conf'"
 wrong=$(events_sql "SELECT count(*) FROM events WHERE trap_type <> split_part(trap_id, '-', 1)")
 [[ "$wrong" == 0 ]] || fail "$wrong eventi con trap_type diverso dalla trappola"
