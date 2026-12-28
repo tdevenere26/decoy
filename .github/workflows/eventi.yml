@@ -47,7 +47,7 @@ jobs:
           cache: maven
 
       - name: shellcheck sugli script del collettore
-        run: shellcheck --severity=warning tests/collector/db-schema.sh tests/collector/compose.sh
+        run: shellcheck --severity=warning tests/collector/*.sh
 
       # Schema evento (esempi validi, eventi sbagliati respinti), adattatori con le righe di log
       # vere delle esche, collettore contro un PostgreSQL vero (Testcontainers)
@@ -59,10 +59,22 @@ jobs:
         run: bash tests/collector/db-schema.sh
 
       - name: Costruzione delle immagini del collettore
-        run: docker compose --progress plain --env-file .env.example --profile tools build collector events-db attacker
+        run: docker compose --progress plain --env-file .env.example --profile tools build collector events-db log-shipper attacker
 
       # Collettore nel docker-compose: token, reti, righe vere delle esche, cambio del token
       - name: Collettore nel docker-compose
         run: bash tests/collector/compose.sh
+        env:
+          SKIP_BUILD: 1
+
+      # Catena d'impronte (RS6): modifiche, cancellazioni e tagli della coda vengono scoperti
+      - name: Integrità degli eventi
+        run: bash tests/collector/integrita.sh
+        env:
+          SKIP_BUILD: 1
+
+      # Carico oltre la soglia (RNF5): nessuna riga persa, nemmeno con Fluent Bit vero
+      - name: Prova di carico
+        run: bash tests/collector/carico.sh
         env:
           SKIP_BUILD: 1
