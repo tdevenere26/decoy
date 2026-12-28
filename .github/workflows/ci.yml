@@ -49,10 +49,18 @@ jobs:
       - run: >-
           ./mvnw -B -DskipTests -pl common,collector,ssh-proxy,orchestrator,api -am
           package org.owasp:dependency-check-maven:12.1.0:aggregate -DfailBuildOnCVSS=7
+          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY -DossindexAnalyzerEnabled=false
+        # La fonte delle vulnerabilità è il database NVD (chiave nel segreto NVD_API_KEY). Sonatype
+        # OSS Index è spento: da quando chiede un account risponde 401 e fa fallire l'analisi.
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
   segreti:
     runs-on: ubuntu-24.04
+    # nelle pull request gitleaks-action legge l'elenco dei commit della PR: senza
+    # pull-requests: read GitHub risponde 403
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
