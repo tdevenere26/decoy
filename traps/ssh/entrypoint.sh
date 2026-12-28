@@ -86,6 +86,9 @@ unset HT03_SSH_DB_PASSWORD
 # RF26: i servizi di un piccolo server. Il job del backup in /etc/cron.d/backup è sospeso di proposito:
 # se partisse, userebbe HT-03 e sembrerebbe un attacco.
 if id admin >/dev/null 2>&1; then
+  # a un riavvio il file c'è già ed è di admin: in questa cartella (con lo sticky bit) il kernel di molti
+  # Linux vieta anche a root di riscriverlo (fs.protected_regular). Si toglie e si ricrea.
+  rm -f /var/spool/cron/crontabs/admin
   echo '0 8 * * 1 df -h > $HOME/disco.txt' > /var/spool/cron/crontabs/admin
   chown admin:crontab /var/spool/cron/crontabs/admin
   chmod 0600 /var/spool/cron/crontabs/admin
