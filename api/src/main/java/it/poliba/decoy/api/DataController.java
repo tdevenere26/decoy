@@ -98,6 +98,23 @@ public class DataController {
                        revoked AS "revoked" FROM honeytokens ORDER BY honeytoken_id""");
     }
 
+    /**
+     * Riepilogo per trappola (RF32): numero di interazioni e le tecniche ATT&CK più osservate (al
+     * massimo tre, dalla più frequente), calcolati dagli eventi già raccolti.
+     */
+    @GetMapping("/stats")
+    public List<Map<String, Object>> stats() {
+        return rows("""
+                SELECT t.trap_id AS "trapId", t.trap_type AS "trapType",
+                       (SELECT count(*) FROM events e WHERE e.trap_id = t.trap_id) AS "interactions",
+                       (SELECT coalesce(string_agg(x.mitre_technique, ', ' ORDER BY x.n DESC, x.mitre_technique), '')
+                          FROM (SELECT mitre_technique, count(*) AS n FROM events
+                                 WHERE trap_id = t.trap_id AND mitre_technique IS NOT NULL
+                                 GROUP BY mitre_technique ORDER BY n DESC, mitre_technique LIMIT 3) x
+                       ) AS "topTechniques"
+                FROM traps t ORDER BY t.trap_id""");
+    }
+
     @GetMapping("/sessions")
     public List<Map<String, Object>> sessions() {
         return rows("""
