@@ -31,10 +31,11 @@ public class IngestService {
     private final EventSchema schema;
     private final EventStore store;
     private final TechniqueMap techniques;
+    private final HoneytokenReads reads;
     private final int maxLineChars;
 
     public IngestService(List<LogAdapter> adapters, EventSchema schema, EventStore store,
-            CollectorProperties props, TechniqueMap techniques) {
+            CollectorProperties props, TechniqueMap techniques, HoneytokenReads reads) {
         for (LogAdapter a : adapters) {
             if (this.adapters.put(a.trapType(), a) != null) {
                 throw new IllegalStateException("due adattatori per il tipo " + a.trapType());
@@ -43,6 +44,7 @@ public class IngestService {
         this.schema = schema;
         this.store = store;
         this.techniques = techniques;
+        this.reads = reads;
         this.maxLineChars = props.maxLineChars();
     }
 
@@ -52,10 +54,11 @@ public class IngestService {
         int ignored = 0;
         int rejected = 0;
         LogAdapter adapter = adapters.get(source.trapType());
+        List<HoneytokenReads.Place> places = reads.placesOf(source.trapId());
         for (String line : lines) {
             Outcome o;
             try {
-                o = translate(source, adapter, line);
+                o = translate(source, adapter, places, line);
             } catch (BadLineException ex) {
                 o = Outcome.rejected(ex.getMessage());
             }
@@ -85,7 +88,8 @@ public class IngestService {
         }
     }
 
-    private Outcome translate(Source source, LogAdapter adapter, String line) {
+    private Outcome translate(Source source, LogAdapter adapter, List<HoneytokenReads.Place> places,
+            String line) {
         if (line == null) {
             return Outcome.rejected("riga mancante");
         }
@@ -106,6 +110,7 @@ public class IngestService {
         if (!e.has("chain_run_id")) {
             e.putNull("chain_run_id");
         }
+        HoneytokenReads.mark(e, source.trapType(), places); // prima: la sua tecnica vale più di quella del tipo
         techniques.apply(e);
         List<String> errors = schema.validate(e);
         if (!errors.isEmpty()) {

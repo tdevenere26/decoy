@@ -197,4 +197,39 @@ class CollectorIntegrationTest {
         assertEquals(413, post(WEB, "[" + " ".repeat(1_048_577) + "]").statusCode());
         assertEquals(0, count("true"));
     }
+
+    @Test
+    void laLetturaDiUnHoneytokenRestaScrittaNellEvento() throws Exception {
+        post(WEB, body(lines("web-events.jsonl")));
+        post(GIT, body(lines("git-access.log")));
+        post(SSH, body(lines("ssh-events.jsonl")));
+        assertEquals(List.of("git-01 git_access HT-02 T1213.003", "ssh-01 ssh_session_state HT-03 T1552.001",
+                "web-01 page_view HT-01 T1552.001"), db.sql("""
+                SELECT trap_id || ' ' || event_type || ' ' || (details->>'honeytoken_read') || ' ' || mitre_technique
+                FROM events WHERE details ? 'honeytoken_read' ORDER BY 1""".replace(" ? 'h", " ?? 'h"))
+                .query(String.class).list());
+    }
+
+    @Test
+    void laLetturaDiUnTokenRevocatoNonConta() throws Exception {
+        db.sql("UPDATE honeytokens SET revoked = true WHERE honeytoken_id = 'HT-01'").update();
+        try {
+            post(WEB, body(lines("web-events.jsonl")));
+            assertEquals(0, count("details->>'honeytoken_read' IS NOT NULL OR mitre_technique = 'T1552.001'"));
+        } finally {
+            db.sql("UPDATE honeytokens SET revoked = false WHERE honeytoken_id = 'HT-01'").update();
+        }
+    }
+
+    @Test
+    void unTokenAggiuntoAlCatalogoVieneRiconosciutoSenzaToccareIlCodice() throws Exception {
+        db.sql("INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES ('HT-44', 'credenziale', 'web-01:/documenti/altro.txt')").update();
+        try {
+            post(WEB, body(List.of("{\"ts\":\"2026-12-23T10:00:00Z\",\"type\":\"web.download\",\"src_ip\":\"10.0.0.1\","
+                    + "\"details\":{\"nome\":\"altro.txt\",\"path\":\"/srv/documenti/altro.txt\",\"found\":true}}")));
+            assertEquals(1, count("details->>'honeytoken_read' = 'HT-44' AND mitre_technique = 'T1552.001'"));
+        } finally {
+            db.sql("DELETE FROM honeytokens WHERE honeytoken_id = 'HT-44'").update();
+        }
+    }
 }

@@ -1,5 +1,8 @@
 package it.poliba.decoy.collector.correlation;
 
+import it.poliba.decoy.collector.HoneytokenReads;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -20,16 +23,17 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Regole, in quest'ordine, per ogni evento non ancora esaminato (in ordine di tempo):
  * <ol>
+ *   <li><b>uso di un honeytoken</b>: l'uso di HT-k si lega a chi, poco prima, lo ha letto; se
+ *       nessuna lettura è nota, alla sua sessione o all'unico indirizzo passato dall'esca dove era
+ *       nascosto (vedi {@link #honeytokenBridge}). Non dipende dall'IP: chi entra nell'esca SSH,
+ *       legge backup.conf e usa HT-03 DALL'esca, arriva al database con l'IP dell'esca, ma l'uso
+ *       finisce nell'allarme di chi era nell'esca SSH;
  *   <li><b>stessa sessione</b>: un evento di una sessione (SSH, database) che ha già un allarme
  *       entra in quell'allarme;
- *   <li><b>ponte dell'honeytoken</b>: l'uso di HT-k si lega a chi è passato, poco prima, dall'esca
- *       dove HT-k era nascosto (posizione nel catalogo). Non dipende dall'IP: chi entra
- *       nell'esca SSH, legge backup.conf e usa HT-03 DALL'esca, arriva al database con l'IP
- *       dell'esca, ma l'uso finisce nell'allarme di chi era nell'esca SSH;
  *   <li><b>stessa origine, senza pause</b>: un evento dallo stesso IP di un allarme, con meno di
  *       {@code idle} dall'ultimo evento, ne fa parte;
  *   <li><b>apertura</b>: un allarme nuovo lo apre solo un evento d'attacco (SQL injection, path
- *       traversal, uso di honeytoken) o una raffica (almeno {@code burstCount} login falliti, o
+ *       traversal, lettura o uso di un honeytoken) o una raffica (almeno {@code burstCount} login falliti, o
  *       pagine inesistenti, dallo stesso IP in {@code burstWindow}). L'allarme prende anche gli
  *       eventi precedenti dello stesso IP rimasti senza allarme nella stessa finestra di
  *       {@code idle} (la ricognizione che ha preceduto l'attacco).
@@ -64,13 +68,10 @@ public class CorrelationService {
     /** Esamina gli eventi arrivati fino a {@code now - settle}; restituisce quanti ne ha esaminati. */
     @Transactional
     public synchronized int correlate(Instant now) {
-        List<Ev> todo = db.sql("""
-                SELECT event_id, timestamp_, trap_id, event_type, source_ip, session_id, honeytoken_id
-                FROM events WHERE NOT correlated AND timestamp_ <= ? ORDER BY timestamp_, seq""")
+        List<Ev> todo = db.sql("SELECT " + Ev.COLUMNS + """
+                 FROM events WHERE NOT correlated AND timestamp_ <= ? ORDER BY timestamp_, seq""")
                 .param(Timestamp.from(now.minus(props.settle())))
-                .query((rs, i) -> new Ev(rs.getObject(1, UUID.class), rs.getTimestamp(2).toInstant(),
-                        rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)))
-                .list();
+                .query(Ev::of).list();
         Set<UUID> touched = new LinkedHashSet<>();
         for (Ev e : todo) {
             Optional<UUID> already = alarmOf(e.id());
@@ -91,19 +92,15 @@ public class CorrelationService {
     }
 
     private UUID decide(Ev e) {
-        if (e.session() != null) {
-            Optional<UUID> s = db.sql("SELECT alarm_id FROM events WHERE session_id = ? AND alarm_id IS NOT NULL LIMIT 1")
-                    .param(e.session()).query(UUID.class).optional();
-            if (s.isPresent()) {
-                return s.get();
-            }
-        }
         if (e.honeytoken() != null) {
             return honeytokenBridge(e);
         }
-        Optional<UUID> open = openAlarmFor(e.ip(), e.ts());
+        Optional<UUID> open = alarmOfSession(e.session()).or(() -> openAlarmFor(e.ip(), e.ts()));
         if (open.isPresent()) {
             return open.get();
+        }
+        if (HoneytokenReads.TECHNIQUE.equals(e.technique())) {
+            return openAlarm(e.ip(), e.ts(), "honeytoken_read");
         }
         if (ATTACK_TYPES.contains(e.type()) || isBurst(e)) {
             return openAlarm(e.ip(), e.ts(), e.type());
@@ -112,43 +109,73 @@ public class CorrelationService {
     }
 
     /**
-     * Uso di un honeytoken: chi è passato poco prima dall'esca dove era nascosto? Si preferisce
-     * un passaggio dallo stesso IP (uso diretto), poi il più recente (uso dall'esca: pivot).
+     * Uso di un honeytoken: a chi si attribuisce? A chi l'ha LETTO ({@code honeytoken_read}):
+     * prima lo stesso IP (uso diretto), poi la lettura più recente. Se nessuna lettura è nota (per
+     * esempio dentro una shell interattiva) valgono la sua sessione e poi i passaggi dall'esca
+     * dove era nascosto, ma solo senza ambiguità: lo stesso IP, oppure l'unico IP passato di lì.
+     * Con più visitatori non si incolpa nessuno: l'allarme resta sull'indirizzo che ha usato il
+     * token. Gli altri eventi della sessione che ha usato il token seguono l'uso.
      */
     private UUID honeytokenBridge(Ev e) {
-        Optional<String> place = db.sql("SELECT split_part(placed_in, ':', 1) FROM honeytokens WHERE honeytoken_id = ?")
-                .param(e.honeytoken()).query(String.class).optional();
-        if (place.isPresent()) {
-            Optional<Ev> visit = db.sql("""
-                    SELECT event_id, timestamp_, trap_id, event_type, source_ip, session_id, honeytoken_id
-                    FROM events WHERE trap_id = ? AND timestamp_ BETWEEN ? AND ?
-                    ORDER BY (source_ip = ?) DESC, timestamp_ DESC, seq DESC LIMIT 1""")
-                    .params(place.get(), Timestamp.from(e.ts().minus(props.idle())), Timestamp.from(e.ts()), e.ip())
-                    .query((rs, i) -> new Ev(rs.getObject(1, UUID.class), rs.getTimestamp(2).toInstant(),
-                            rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)))
-                    .optional();
-            if (visit.isPresent()) {
-                Ev v = visit.get();
-                Optional<UUID> a = alarmOf(v.id());
-                if (a.isPresent()) {
-                    return a.get();
-                }
-                Optional<UUID> open = openAlarmFor(v.ip(), v.ts());
-                if (open.isPresent()) {
-                    return open.get();
-                }
-                // il passaggio dall'esca non aveva ancora un allarme: l'uso del token lo apre, con
-                // origine nell'indirizzo di chi è passato dall'esca e il suo percorso fin lì
-                UUID alarm = openAlarm(v.ip(), e.ts(), e.type());
-                if (v.session() != null) {
-                    db.sql("UPDATE events SET alarm_id = ? WHERE session_id = ? AND alarm_id IS NULL")
-                            .params(alarm, v.session()).update();
-                }
-                return alarm;
-            }
+        Optional<Ev> reader = lastReader(e);
+        Optional<UUID> ofSession = reader.isPresent() ? Optional.empty() : alarmOfSession(e.session());
+        UUID alarm = ofSession.orElseGet(() -> reader.or(() -> onlyVisitor(e))
+                .map(v -> alarmOfVisit(v, e))
+                .or(() -> openAlarmFor(e.ip(), e.ts()))
+                .orElseGet(() -> openAlarm(e.ip(), e.ts(), e.type())));
+        attachSession(e.session(), e.ts(), alarm);
+        return alarm;
+    }
+
+    /** Allarme di chi è passato dall'esca del token; se non ne aveva, lo apre l'uso del token. */
+    private UUID alarmOfVisit(Ev v, Ev use) {
+        return alarmOf(v.id()).or(() -> openAlarmFor(v.ip(), v.ts())).orElseGet(() -> {
+            // origine nell'indirizzo di chi è passato dall'esca, con il suo percorso fin lì
+            UUID alarm = openAlarm(v.ip(), use.ts(), use.type());
+            attachSession(v.session(), use.ts(), alarm);
+            return alarm;
+        });
+    }
+
+    /** Allarme più recente della sessione, se ne ha uno. */
+    private Optional<UUID> alarmOfSession(String session) {
+        return session == null ? Optional.empty() : db.sql("""
+                SELECT alarm_id FROM events WHERE session_id = ? AND alarm_id IS NOT NULL
+                ORDER BY timestamp_ DESC, seq DESC LIMIT 1""")
+                .param(session).query(UUID.class).optional();
+    }
+
+    private void attachSession(String session, Instant until, UUID alarm) {
+        if (session != null) {
+            db.sql("UPDATE events SET alarm_id = ? WHERE session_id = ? AND timestamp_ <= ? AND alarm_id IS NULL")
+                    .params(alarm, session, Timestamp.from(until)).update();
         }
-        Optional<UUID> open = openAlarmFor(e.ip(), e.ts());
-        return open.orElseGet(() -> openAlarm(e.ip(), e.ts(), e.type()));
+    }
+
+    /**
+     * Ultima lettura del posto dove è nascosto il token. Si confronta il posto e non solo il
+     * token: chi legge un documento con due honeytoken li ha presi entrambi.
+     */
+    private Optional<Ev> lastReader(Ev e) {
+        return db.sql("SELECT " + Ev.COLUMNS + """
+                 FROM events WHERE timestamp_ BETWEEN ? AND ? AND details->>'honeytoken_read' IN (
+                    SELECT b.honeytoken_id FROM honeytokens a JOIN honeytokens b ON b.placed_in = a.placed_in
+                    WHERE a.honeytoken_id = ?)
+                ORDER BY (source_ip = ?) DESC, timestamp_ DESC, seq DESC LIMIT 1""")
+                .params(Timestamp.from(e.ts().minus(props.idle())), Timestamp.from(e.ts()), e.honeytoken(), e.ip())
+                .query(Ev::of).optional();
+    }
+
+    /** Ultimo passaggio, dall'esca dove è nascosto il token, dello stesso IP o dell'unico IP visto. */
+    private Optional<Ev> onlyVisitor(Ev e) {
+        List<Ev> lastOfEachIp = db.sql("SELECT DISTINCT ON (source_ip) " + Ev.COLUMNS + """
+                 FROM events WHERE timestamp_ BETWEEN ? AND ? AND trap_id = (
+                    SELECT split_part(placed_in, ':', 1) FROM honeytokens WHERE honeytoken_id = ?)
+                ORDER BY source_ip, timestamp_ DESC, seq DESC""")
+                .params(Timestamp.from(e.ts().minus(props.idle())), Timestamp.from(e.ts()), e.honeytoken())
+                .query(Ev::of).list();
+        return lastOfEachIp.stream().filter(v -> v.ip().equals(e.ip())).findFirst()
+                .or(() -> lastOfEachIp.size() == 1 ? Optional.of(lastOfEachIp.get(0)) : Optional.empty());
     }
 
     /** Allarme dello stesso IP con l'ultimo evento a meno di {@code idle}. */
@@ -221,6 +248,15 @@ public class CorrelationService {
                 .params(alarm, alarm, alarm, alarm).update();
     }
 
-    private record Ev(UUID id, Instant ts, String trap, String type, String ip, String session, String honeytoken) {
+    private record Ev(UUID id, Instant ts, String type, String ip, String session, String honeytoken,
+            String technique) {
+
+        static final String COLUMNS =
+                "event_id, timestamp_, event_type, source_ip, session_id, honeytoken_id, mitre_technique ";
+
+        static Ev of(ResultSet rs, int row) throws SQLException {
+            return new Ev(rs.getObject(1, UUID.class), rs.getTimestamp(2).toInstant(), rs.getString(3),
+                    rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7));
+        }
     }
 }

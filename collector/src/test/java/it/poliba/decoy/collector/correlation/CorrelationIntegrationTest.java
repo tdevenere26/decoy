@@ -197,4 +197,144 @@ class CorrelationIntegrationTest {
         assertEquals(before, db.sql("SELECT path_::text FROM alarms").query(String.class).single());
         assertEquals(1, alarms());
     }
+
+    // --- a chi si attribuisce l'uso di un honeytoken ---
+
+    static final String X = "172.20.0.11";
+    static final String Y = "172.20.0.12";
+    static final String C = "172.20.0.13";
+
+    /** Evento che ha letto il posto dove è nascosto ht: come lo salva il collettore. */
+    private UUID lettura(int second, String trap, String type, String ip, String session, String ht, String technique) {
+        UUID id = ev(second, trap, type, ip, session, null);
+        db.sql("UPDATE events SET details = jsonb_build_object('honeytoken_read', ?::text), mitre_technique = ? WHERE event_id = ?")
+                .params(ht, technique, id).update();
+        return id;
+    }
+
+    private String attackerOf(UUID event) {
+        return db.sql("SELECT attacker_ip FROM alarms WHERE alarm_id = ?").param(alarmOf(event)).query(String.class).single();
+    }
+
+    private boolean senzaAllarme(UUID event) {
+        return db.sql("SELECT alarm_id IS NULL FROM events WHERE event_id = ?").param(event).query(Boolean.class).single();
+    }
+
+    @Test
+    void lUsoVaAChiHaPrelevatoIlTokenNonAllUltimoVisitatore() {
+        UUID preleva = lettura(0, "web-01", "page_view", X, null, "HT-01", "T1552.001");
+        UUID login = ev(30, "web-01", "login_success", C);
+        UUID naviga = ev(40, "web-01", "page_view", C);
+        UUID uso = ev(60, "db-01", "honeytoken_used", Y, null, "HT-01");
+        UUID dopo = ev(70, "web-01", "page_view", C);
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(X, attackerOf(uso));
+        assertEquals(alarmOf(preleva), alarmOf(uso));
+        for (UUID e : List.of(login, naviga, dopo)) {
+            assertEquals(true, senzaAllarme(e));
+        }
+    }
+
+    @Test
+    void traPiuLettoriPrimaLoStessoIpPoiIlPiuRecente() {
+        lettura(0, "web-01", "page_view", Y, null, "HT-01", "T1552.001");
+        lettura(10, "web-01", "page_view", X, null, "HT-01", "T1552.001");
+        UUID diretto = ev(20, "db-01", "honeytoken_used", Y, null, "HT-01");
+        UUID daAltrove = ev(30, "db-01", "honeytoken_used", "172.20.0.99", null, "HT-01");
+        correlateAll();
+        assertEquals(Y, attackerOf(diretto));
+        assertEquals(X, attackerOf(daAltrove));
+        assertEquals(2, alarms());
+    }
+
+    @Test
+    void senzaLettureNoteEConPiuVisitatoriNessunoVieneIncolpato() {
+        UUID a = ev(0, "ssh-01", "login_success", X, "ssh-x", null);
+        UUID c = ev(10, "ssh-01", "login_success", C, "ssh-c", null);
+        UUID uso = ev(40, "db-01", "honeytoken_used", ESCA_SSH, null, "HT-03");
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(ESCA_SSH, attackerOf(uso));
+        assertEquals(true, senzaAllarme(a));
+        assertEquals(true, senzaAllarme(c));
+    }
+
+    @Test
+    void senzaLettureNoteLoStessoIpEDirettoAncheConAltriVisitatori() {
+        UUID a = ev(0, "ssh-01", "login_success", X, "ssh-x", null);
+        UUID c = ev(10, "ssh-01", "login_success", C, "ssh-c", null);
+        UUID uso = ev(40, "db-01", "honeytoken_used", X, null, "HT-03");
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(X, attackerOf(uso));
+        assertEquals(alarmOf(a), alarmOf(uso));
+        assertEquals(true, senzaAllarme(c));
+    }
+
+    @Test
+    void unaLetturaTroppoVecchiaNonConta() {
+        lettura(0, "web-01", "page_view", X, null, "HT-01", "T1552.001");
+        UUID uso = ev(11 * 60, "db-01", "honeytoken_used", Y, null, "HT-01");
+        correlateAll();
+        assertEquals(Y, attackerOf(uso));
+        assertEquals(2, alarms());
+    }
+
+    @Test
+    void laLetturaDiUnHoneytokenApreUnAllarmeIlCloneDaSoloNo() {
+        UUID clone = lettura(0, "git-01", "git_access", C, null, "HT-02", "T1213.003");
+        UUID login = ev(5, "web-01", "login_success", X);
+        UUID doc = lettura(10, "web-01", "page_view", X, null, "HT-01", "T1552.001");
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(alarmOf(login), alarmOf(doc));
+        assertEquals("honeytoken_read", db.sql("SELECT opened_by FROM alarms").query(String.class).single());
+        assertEquals(true, senzaAllarme(clone));
+    }
+
+    @Test
+    void ancheIlCloneContaComeLetturaPerLUso() {
+        lettura(0, "git-01", "git_access", X, null, "HT-02", "T1213.003");
+        ev(10, "git-01", "page_view", C);
+        UUID uso = ev(40, "db-01", "honeytoken_used", Y, null, "HT-02");
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(X, attackerOf(uso));
+    }
+
+    /** HT-04: password SSH scritta in un documento del pannello; il suo uso è un login sull'esca SSH. */
+    private void catalogaHt04() {
+        db.sql("INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES ('HT-04', 'credenziale', 'web-01:/documenti/note.txt') ON CONFLICT DO NOTHING").update();
+    }
+
+    @Test
+    void ht04LettoSulWebEUsatoInSshConUnaSessioneGiaIniziata() {
+        catalogaHt04();
+        UUID doc = lettura(0, "web-01", "page_view", X, null, "HT-04", "T1552.001");
+        UUID prima = ev(30, "ssh-01", "login_attempt", Y, "ssh-y", null);
+        UUID uso = ev(32, "ssh-01", "honeytoken_used", Y, "ssh-y", "HT-04");
+        UUID apre = ev(33, "ssh-01", "ssh_session_state", Y, "ssh-y", null);
+        correlateAll();
+        assertEquals(1, alarms());
+        assertEquals(X, attackerOf(doc));
+        for (UUID e : List.of(prima, uso, apre)) {
+            assertEquals(alarmOf(doc), alarmOf(e));
+        }
+    }
+
+    @Test
+    void ht04ChiLoHaLettoVinceSullAllarmeCheLaSessioneHaGia() {
+        catalogaHt04();
+        UUID doc = lettura(0, "web-01", "page_view", X, null, "HT-04", "T1552.001");
+        for (int i = 0; i < 5; i++) {
+            ev(20 + i, "ssh-01", "login_attempt", Y, "ssh-y", null); // apre da sola un allarme di Y
+        }
+        UUID uso = ev(30, "ssh-01", "honeytoken_used", Y, "ssh-y", "HT-04");
+        UUID apre = ev(31, "ssh-01", "ssh_session_state", Y, "ssh-y", null);
+        correlateAll();
+        assertEquals(alarmOf(doc), alarmOf(uso));
+        assertEquals(alarmOf(doc), alarmOf(apre)); // il seguito della sessione resta con l'uso del token
+        assertEquals(2, alarms());
+    }
 }
