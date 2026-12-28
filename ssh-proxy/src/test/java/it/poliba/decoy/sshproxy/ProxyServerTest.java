@@ -65,7 +65,7 @@ class ProxyServerTest {
         ProxyConfig cfg = new ProxyConfig(
                 0, "127.0.0.1", target.port(), recordings, logs.resolve("events.jsonl"),
                 keys.resolve("hostkey.pem"),
-                "OpenSSH_9.2p1 Debian-2+deb12u10", Duration.ofSeconds(5));
+                "OpenSSH_9.2p1 Debian-2+deb12u10", Duration.ofSeconds(5), Duration.ZERO);
         proxyToTarget = ProxyServer.createTargetClient();
         CoreModuleProperties.NIO_WORKERS.set(proxyToTarget, 1);
         proxyToTarget.start();
@@ -357,6 +357,8 @@ class ProxyServerTest {
         String cast = onlyCastFile().getFileName().toString();
         assertEquals(cast, ev.get(1).get("details").get("recording").asString());
         assertEquals(cast, ev.get(2).get("details").get("recording").asString());
+        assertFalse(Files.readString(logs.resolve("events.jsonl")).contains(FakeTarget.PASSWORD),
+                "nemmeno la password giusta va negli eventi");
     }
 
     @Test

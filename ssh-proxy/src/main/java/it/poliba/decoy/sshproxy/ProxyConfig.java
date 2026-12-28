@@ -2,6 +2,7 @@ package it.poliba.decoy.sshproxy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 /**
@@ -17,6 +18,7 @@ import java.util.Map;
  * @param serverIdentification versione annunciata ai client, uguale a quella di OpenSSH
  *     dell'esca, per non rivelare che davanti c'è un proxy Java
  * @param connectTimeout tempo massimo per connettersi e autenticarsi sull'esca
+ * @param recordingsRetention per quanto si conservano le registrazioni (RS15), zero = per sempre
  */
 record ProxyConfig(
         int listenPort,
@@ -26,7 +28,8 @@ record ProxyConfig(
         Path eventsFile,
         Path hostKeyFile,
         String serverIdentification,
-        Duration connectTimeout) {
+        Duration connectTimeout,
+        Duration recordingsRetention) {
 
     static ProxyConfig fromEnv(Map<String, String> env) {
         String host = env.get("TARGET_HOST");
@@ -41,7 +44,25 @@ record ProxyConfig(
                 Path.of(env.getOrDefault("EVENTS_FILE", "/var/log/decoy/ssh/events.jsonl")),
                 Path.of(env.getOrDefault("HOST_KEY_FILE", "/var/lib/ssh-proxy/hostkey.pem")),
                 env.getOrDefault("SERVER_IDENTIFICATION", "OpenSSH_9.2p1 Debian-2+deb12u10"),
-                Duration.ofSeconds(number(env, "CONNECT_TIMEOUT_SECONDS", 10)));
+                Duration.ofSeconds(number(env, "CONNECT_TIMEOUT_SECONDS", 10)),
+                period(env, "RECORDINGS_RETENTION"));
+    }
+
+    /** Periodo ISO-8601, per esempio P90D; vuoto o PT0S = zero. */
+    private static Duration period(Map<String, String> env, String name) {
+        String v = env.get(name);
+        if (v == null || v.isBlank()) {
+            return Duration.ZERO;
+        }
+        try {
+            Duration d = Duration.parse(v.trim());
+            if (d.isNegative()) {
+                throw new IllegalArgumentException(name + " non può essere negativo: " + v);
+            }
+            return d;
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(name + " non è un periodo ISO-8601 (per esempio P90D): " + v, e);
+        }
     }
 
     private static int port(Map<String, String> env, String name, int def) {
