@@ -1,4 +1,4 @@
-## Completamento dei requisiti: RF4, RF7, RF21, RF26, RF27, RF29, RF31, RS12, RS15, RNF1, RNF2, RNF8
+## Completamento dei requisiti: RF4, RF7, RF19, RF21, RF26, RF27, RF29, RF31, RS12, RS15, RNF1, RNF2, RNF8
 
 Contiene anche le PR #24 (RF4) e #25 (RF31), aggiornate al `main` con il collettore e l'orchestratore.
 
@@ -30,13 +30,18 @@ Contiene anche le PR #24 (RF4) e #25 (RF31), aggiornate al `main` con il collett
 `SshAdapter`, `SchemaUpgrade`, `01_schema.sql`, `db-schema.sh` (Libera). `event.schema.json`,
 `CorrelationService`, `IngestService` e `TechniqueMap` non cambiano.
 
+### RF19 e RS12
+
+- **RF19:** un runner dentro `git-trap` esegue da solo il workflow `verifica` a ogni creazione dell'esca; la
+  catena C ne controlla l'esito. Il workflow `deploy`, che usa HT-02, si lancia solo a mano.
+- **RS12:** il job `hardening` gira con `userns-remap`: nessun processo delle esche è root sull'host, nemmeno
+  `sshd`. Dettagli in `docs/pr-rf19-rs12.md`.
+
 ### Limiti dichiarati
 
-- **RF19:** il server Git parte da solo e la catena C lo attraversa, ma nessun workflow viene eseguito.
-  Farlo userebbe HT-02 ogni notte e aprirebbe allarmi falsi.
-- **RS12 su Linux:** `ssh-trap` è root nel container; per non esserlo sull'host serve Docker rootless o
-  `userns-remap`.
-- **RF29:** nelle catene C, D, E e `web-db` l'ordine non cambia, perché ogni step usa un dato del
+- **RS12 su Linux:** `userns-remap` è un'impostazione di Docker, va attivata da chi installa
+  (`tests/isolation/README.md`). Con Docker Desktop non serve.
+- **RF29:** nelle catene D, E e `web-db` l'ordine non cambia, perché ogni step usa un dato del
   precedente.
 
 ### Prima di avviare
