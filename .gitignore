@@ -7,6 +7,10 @@ target/
 .env
 recordings/
 
+# dashboard: dipendenze e build di npm
+dashboard/node_modules/
+dashboard/dist/
+
 
 # reperti salvati da scripts/reset-esche.sh (contengono dati degli attacchi)
 evidenze/
