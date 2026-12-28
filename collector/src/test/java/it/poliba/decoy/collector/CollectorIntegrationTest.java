@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import it.poliba.decoy.collector.integrity.ChainVerifier;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -72,6 +73,7 @@ class CollectorIntegrationTest {
 
     @Value("${local.server.port}") int port;
     @Autowired JdbcClient db;
+    @Autowired IngestService ingest;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @BeforeEach
@@ -297,5 +299,36 @@ class CollectorIntegrationTest {
         }
         assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-records")) >= 40_000);
         assertTrue(Integer.parseInt(vere.getProperty("decoy.collector.max-body-bytes")) >= 8 * 1024 * 1024);
+    }
+
+    @Test
+    void unEventoRifiutatoInMezzoATantiNonNeFaPerdereAltriEIlConteggioEGiusto() throws Exception {
+        db.sql("ALTER TABLE events ADD CONSTRAINT prova CHECK (source_ip <> '10.0.0.66')").update();
+        try {
+            List<String> righe = new java.util.ArrayList<>();
+            for (int i = 0; i < 199; i++) {
+                righe.add(webLine("web.logout", "10.0.0." + i, "{}")); // la 66 è rifiutata dal database
+            }
+            righe.add(righe.get(5));
+            assertEquals("{\"accepted\":198,\"duplicates\":1,\"ignored\":0,\"rejected\":1}", post(WEB, body(righe)).body());
+            assertEquals(198, count("true"));
+            assertEquals(List.of(), ChainVerifier.verify(EVENTS_DB.getJdbcUrl(), EVENTS_DB.getUsername(),
+                    EVENTS_DB.getPassword(), java.nio.file.Path.of("/non-esiste")).problems());
+        } finally {
+            db.sql("ALTER TABLE events DROP CONSTRAINT prova").update();
+        }
+    }
+
+    @Test
+    void misuraDiDiecimilaRigheInUnaRichiesta() {
+        List<String> righe = new java.util.ArrayList<>();
+        for (int i = 0; i < 10_000; i++) {
+            righe.add(webLine("web.login.failed", "10.0." + i / 250 + "." + i % 250, "{\"username\":\"admin\"}"));
+        }
+        long t = System.nanoTime();
+        assertEquals(10_000, ingest.ingest(new Source("web-01", "web"), righe).accepted());
+        double s = (System.nanoTime() - t) / 1e9;
+        System.out.printf("MISURA raccolta: 10000 righe in %.1f s, %.0f al secondo%n", s, 10_000 / s);
+        assertTrue(10_000 / s >= 50);
     }
 }
