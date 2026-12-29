@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Alarms, OtherAlarms } from './Alarms'
 import { EventList } from './EventList'
+import { TrapStatus } from './Pages'
 import { Track } from './Track'
 import type { Alarm, PathNode, Step } from './domain'
 
@@ -45,6 +46,26 @@ describe('Percorso', () => {
     const html = renderToStaticMarkup(<Track steps={way} shown={1} />)
     expect(html).toContain('<li class="waiting"')
     expect(html).toContain('class="route waiting"')
+  })
+})
+
+describe('Percorso più largo della finestra', () => {
+  const long = (n: number): Step[] => Array.from({ length: n }, (_, i) => ({ ...way[1], id: String(i) }))
+  it('dice quante azioni restano fuori dallo schermo', () => {
+    // 860 punti di spazio, 122 per azione: di 10 azioni se ne vedono 7
+    const html = renderToStaticMarkup(<Track steps={long(10)} shown={10} />)
+    expect(html).toContain('Azioni successive (3)')
+    expect(html).toContain('Azioni precedenti (0)')
+  })
+  it('se entra tutto non compaiono pulsanti', () => {
+    expect(renderToStaticMarkup(<Track steps={long(7)} shown={7} />)).not.toContain('Azioni successive')
+  })
+})
+
+describe('Stato delle esche', () => {
+  it('un\'esca senza segnale si distingue da una attiva', () => {
+    expect(renderToStaticMarkup(<TrapStatus status="running" />)).toBe('<span class="state">Attiva</span>')
+    expect(renderToStaticMarkup(<TrapStatus status="stopped" />)).toBe('<span class="state state-down">Nessun segnale</span>')
   })
 })
 

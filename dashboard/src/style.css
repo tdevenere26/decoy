@@ -65,6 +65,12 @@ select { background: var(--sheet); }
 }
 .link-down { color: var(--ink); font-weight: 650; }
 .link-down::before { background: var(--attack); }
+.state { white-space: nowrap; }
+.state::before {
+  content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #1f8a5f;
+}
+.state-down { padding: 2px 10px 2px 8px; border: 1.5px solid var(--attack); border-radius: 3px; font-weight: 650; }
+.state-down::before { border-radius: 0; background: var(--attack); }
 
 /* Messaggi */
 .empty, .loading { padding-block: 40px; font-size: 19px; color: var(--quiet); }
@@ -89,6 +95,8 @@ select { background: var(--sheet); }
 .lanes .visited { color: var(--ink); font-weight: 650; }
 .chart { position: relative; overflow-x: auto; }
 .chart svg { display: block; }
+.more { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+.more button { padding: 3px 12px; font-size: 15px; }
 .lane { stroke: var(--stage-line); stroke-width: 1.5; }
 .guide { stroke: var(--stage-line); stroke-width: 1.5; stroke-dasharray: 2 5; }
 .route { fill: none; stroke: var(--attack); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1.02; }
@@ -165,7 +173,8 @@ dialog > p { padding: 0 24px 24px; }
 .frame-time { font-size: 14px; line-height: 21px; color: var(--night-soft); text-align: right; font-variant-numeric: tabular-nums; }
 .frame-dir { font-size: 14px; font-weight: 700; line-height: 21px; color: var(--night-soft); }
 .frame-text { margin: 0; }
-.frame-i .frame-dir, .frame-i .frame-text { color: var(--night-attack); }
+.frame-c { margin-bottom: 8px; }
+.frame-c .frame-dir, .frame-c .frame-text, .frame-i .frame-dir, .frame-i .frame-text { color: var(--night-attack); }
 
 @media (max-width: 700px) {
   .page { padding-inline: 16px; }

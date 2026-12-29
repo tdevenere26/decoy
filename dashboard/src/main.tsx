@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Alarms } from './Alarms'
 import { getJson, usePolling } from './api'
-import type { Alarm } from './domain'
+import { linkState, type Alarm, type Trap } from './domain'
 import { Logo } from './Icons'
 import { Events, Tokens, Traps } from './Pages'
 import { Replay, type Frame } from './Replay'
@@ -17,7 +17,9 @@ function App() {
   const [frames, setFrames] = useState<Frame[] | null>(null)
   const [replayError, setReplayError] = useState('')
   const alarms = usePolling<Alarm[]>('/api/alarms', 'alarms')
+  const traps = usePolling<Trap[]>('/api/traps')
   const count = alarms.data?.length ?? 0
+  const link = linkState(alarms.error, alarms.data !== null, traps.data)
 
   useEffect(() => { document.title = count ? `(${count}) Decoy` : 'Decoy' }, [count])
 
@@ -39,9 +41,7 @@ function App() {
             </button>
           ))}
         </nav>
-        <p className={alarms.error ? 'link link-down' : 'link'}>
-          {alarms.error ? 'Non collegata' : alarms.data ? 'In ascolto' : 'Collegamento…'}
-        </p>
+        <p className={link.down ? 'link link-down' : 'link'}>{link.text}</p>
       </header>
       <main>
         {replayError && <p role="alert" className="page error">{replayError}</p>}

@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest'
-import { describe, lanes, parse, steps, story, trapName, type DecoyEvent, type PathNode } from './domain'
+import { describe, lanes, linkState, parse, steps, story, trapName, type DecoyEvent, type PathNode } from './domain'
 
 const node = (trap: string, type: string, second: number, more: Partial<PathNode> = {}): PathNode => ({
   event_id: `${trap}-${type}-${second}`, timestamp: `2026-12-28T20:47:${String(second).padStart(2, '0')}Z`,
@@ -85,5 +85,19 @@ group('eventi', () => {
     expect(describe({ ...event('nuovo_tipo', {}), details: '{rotto' }).title).toBe('nuovo_tipo')
     expect(parse('{rotto', [])).toEqual([])
     expect(parse('null', [])).toEqual([])
+  })
+})
+
+group('Stato in testata', () => {
+  const trap = (trapId: string, status = 'running') => ({ trapId, trapType: 'x', status, lastSeen: null })
+  it('verde solo se la dashboard è collegata e tutte le esche danno segnale', () => {
+    expect(linkState('', true, [trap('ssh-01'), trap('git-01')])).toEqual({ text: 'In ascolto', down: false })
+    expect(linkState('', true, null)).toEqual({ text: 'In ascolto', down: false })
+    expect(linkState('', false, null)).toEqual({ text: 'Collegamento…', down: false })
+    expect(linkState('errore', true, [trap('git-01', 'stopped')])).toEqual({ text: 'Non collegata', down: true })
+  })
+  it('conta le esche senza segnale', () => {
+    expect(linkState('', true, [trap('ssh-01'), trap('git-01', 'stopped')])).toEqual({ text: '1 esca senza segnale', down: true })
+    expect(linkState('', true, [trap('ssh-01', 'stopped'), trap('git-01', 'stopped')])).toEqual({ text: '2 esche senza segnale', down: true })
   })
 })

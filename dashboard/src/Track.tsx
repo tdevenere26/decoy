@@ -32,6 +32,7 @@ function whole(text: string, token: string | null) {
 export function Track({ steps, shown }: { steps: Step[]; shown: number }) {
   const area = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(860)
+  const [left, setLeft] = useState(0)
   useLayoutEffect(() => {
     const el = area.current
     if (!el) return
@@ -60,6 +61,12 @@ export function Track({ steps, shown }: { steps: Step[]; shown: number }) {
     return `M${x(i - 1)} ${y(from.trapId)}C${mid} ${y(from.trapId)} ${mid} ${y(to.trapId)} ${x(i)} ${y(to.trapId)}`
   }
 
+  // le azioni disegnate fuori dalla parte visibile: chi guarda deve sapere che ci sono
+  const drawn = steps.slice(0, shown).map((_, i) => x(i))
+  const before = drawn.filter(at => at < left).length
+  const after = drawn.filter(at => at > left + room).length
+  const move = (by: number) => area.current?.scrollBy({ left: by * Math.max(step, room - step) })
+
   return (
     <div className="track">
       <ul className="lanes" aria-label="Esche">
@@ -69,7 +76,7 @@ export function Track({ steps, shown }: { steps: Step[]; shown: number }) {
           </li>
         ))}
       </ul>
-      <div className="chart" ref={area} tabIndex={steps.length ? 0 : undefined} role="group" aria-label="Percorso dell'attaccante">
+      <div className="chart" ref={area} onScroll={e => setLeft(e.currentTarget.scrollLeft)} tabIndex={steps.length ? 0 : undefined} role="group" aria-label="Percorso dell'attaccante">
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
           {rows.map(trap => <line key={trap} className="lane" x1={0} x2={width} y1={y(trap)} y2={y(trap)} />)}
           {steps.map((s, i) => (
@@ -97,6 +104,12 @@ export function Track({ steps, shown }: { steps: Step[]; shown: number }) {
           ))}
         </ol>
       </div>
+      {width > room && (
+        <div className="more">
+          <button disabled={!before} onClick={() => move(-1)}>Azioni precedenti ({before})</button>
+          <button disabled={!after} onClick={() => move(1)}>Azioni successive ({after})</button>
+        </div>
+      )}
     </div>
   )
 }

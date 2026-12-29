@@ -25,4 +25,12 @@ describe('Replay', () => {
     expect(html).toContain('<span class="frame-dir">OUT</span>')
     expect(html).toContain('<pre class="frame-text">ls</pre>')
   })
+
+  it('il comando inviato con la connessione ha una sua etichetta e resta testo', () => {
+    const html = renderToStaticMarkup(
+      <Replay frames={[{ time: 0, type: 'c', text: 'cat <b>/opt/backup/backup.conf' }, { time: 0.1, type: 'o', text: 'DB_USER' }]} />)
+    expect(html).toContain('data-type="c"')
+    expect(html).toContain('<span class="frame-dir">CMD</span>')
+    expect(html).toContain('cat &lt;b&gt;/opt/backup/backup.conf')
+  })
 })

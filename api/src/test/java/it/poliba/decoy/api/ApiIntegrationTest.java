@@ -32,6 +32,7 @@ import org.testcontainers.utility.MountableFile;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiIntegrationTest {
     static final String CAST = "11111111-2222-3333-4444-555555555555.cast";
+    static final String EXEC_CAST = "22222222-2222-3333-4444-555555555555.cast";
 
     @Container
     static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:17")
@@ -49,6 +50,12 @@ class ApiIntegrationTest {
                 [0.25,"o",42]
                 [0.26,"o","\\u001b]0;titolo mai chiuso\\ndopo-osc"]
                 [0.3,"o"
+                """);
+        // ssh utente@host "comando": il comando sta solo nell'intestazione (AsciicastWriter)
+        Files.writeString(dir.resolve(EXEC_CAST), """
+                {"version":2,"width":80,"height":24,"command":"cat \\u001b[31m/opt/backup/backup.conf"}
+                [0.1,"o","DB_USER=backup_job"]
+                {"command":"riga aggiunta dopo"}
                 """);
         r.add("spring.datasource.url", DB::getJdbcUrl);
         r.add("spring.datasource.username", DB::getUsername);
@@ -121,6 +128,16 @@ class ApiIntegrationTest {
         assertTrue(body.contains("dopo-osc"), body);
         assertEquals(400, get("/api/recordings/altro.txt").statusCode());
         assertEquals(404, get("/api/recordings/00000000-0000-0000-0000-000000000000.cast").statusCode());
+    }
+
+    @Test void replayMostraIlComandoDiretto() throws Exception {
+        String body = get("/api/recordings/" + EXEC_CAST).body();
+        // primo elemento, ripulito dalle sequenze del terminale; solo la prima riga e' l'intestazione
+        assertTrue(body.startsWith("[{\"time\":0.0,\"type\":\"c\",\"text\":\"cat /opt/backup/backup.conf\"}"), body);
+        assertTrue(body.contains("DB_USER=backup_job"), body);
+        assertFalse(body.contains("riga aggiunta dopo"), body);
+        // in una shell interattiva l'intestazione non ha un comando: nessun elemento in piu'
+        assertFalse(get("/api/recordings/" + CAST).body().contains("\"type\":\"c\""));
     }
 
     @Test void riepilogoPerTrappola() throws Exception {

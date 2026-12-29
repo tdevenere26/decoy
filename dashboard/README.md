@@ -13,10 +13,15 @@ Nel disegno del percorso ogni riga è un'esca e ogni punto un'azione, in ordine 
 segna l'uso di un honeytoken. Per restare leggibile il disegno non ripete ogni evento: azioni uguali
 di seguito sono una tappa sola, e mancano le risposte delle esche, le chiusure di sessione e i nuovi
 accessi dello stesso utente. "Mostra gli eventi" li elenca tutti. "Rivedi l'attacco" ridisegna il
-percorso tappa per tappa; un allarme che arriva a pagina aperta lo fa da solo. Gli orari sono quelli
+percorso tappa per tappa; quando il percorso è più largo della finestra, i pulsanti sotto il disegno
+dicono quante azioni restano fuori a sinistra e a destra. Un allarme che arriva a pagina aperta lo fa da solo. Gli orari sono quelli
 del computer da cui si guarda.
 
-Colori: magenta solo per il percorso dell'attaccante, miele solo per gli honeytoken e il marchio.
+In alto a destra "In ascolto" compare solo se tutte le esche danno segnale; altrimenti si legge quante
+sono ferme (RF12). Nella registrazione SSH, CMD è il comando inviato insieme alla connessione, IN ciò
+che l'attaccante digita, OUT la risposta dell'esca.
+
+Colori: magenta per il percorso dell'attaccante e per ciò che non funziona, miele solo per gli honeytoken e il marchio.
 Logo per relazione e presentazione: `docs/logo/`.
 
 Il testo che arriva dagli attaccanti si mostra sempre come testo, mai come HTML (RS2). Il carattere

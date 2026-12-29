@@ -45,7 +45,11 @@ public record Frame(double time, String type, String text) {}
         var input = new TerminalSanitizer();
         var output = new TerminalSanitizer();
         List<Frame> frames = new ArrayList<>();
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        if (!lines.isEmpty()) {
+            addCommand(lines.get(0), frames);
+        }
+        for (String line : lines) {
             if (!line.startsWith("[")) {
                 continue;
             }
@@ -69,5 +73,21 @@ public record Frame(double time, String type, String text) {}
             }
         }
               return frames;
+    }
+
+    /**
+     * Con {@code ssh utente@host "comando"} non c'è input digitato: il proxy scrive il comando
+     * nell'intestazione, che è sempre la prima riga. Diventa il primo elemento, di tipo "c".
+     */
+    private static void addCommand(String header, List<Frame> frames) {
+        try {
+            JsonNode command = JSON.readTree(header).path("command");
+            String text = command.isString() ? new TerminalSanitizer().clean(command.asString()) : "";
+            if (!text.isBlank()) {
+                frames.add(new Frame(0, "c", text));
+            }
+        } catch (JacksonException e) {
+            // intestazione ancora in scrittura: si mostrano solo gli eventi
+        }
     }
 }
