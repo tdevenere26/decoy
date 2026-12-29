@@ -41,6 +41,18 @@ const TRAP_NAMES: Record<string, string> = {
 }
 const TRAP_ORDER = ['web', 'git', 'ssh', 'db']
 
+/**
+ * Lo stato in testata: verde solo se la dashboard è collegata e tutte le esche danno segnale (RF12).
+ * Un'esca ferma non registra niente, quindi si deve notare da ogni pagina.
+ */
+export function linkState(error: string, loaded: boolean, traps: Trap[] | null): { text: string; down: boolean } {
+  if (error) return { text: 'Non collegata', down: true }
+  if (!loaded) return { text: 'Collegamento…', down: false }
+  const silent = traps?.filter(t => t.status !== 'running').length ?? 0
+  if (silent) return { text: silent === 1 ? '1 esca senza segnale' : `${silent} esche senza segnale`, down: true }
+  return { text: 'In ascolto', down: false }
+}
+
 /** Il tipo sta nel nome della trappola: "ssh-01" -> "ssh". */
 export const trapType = (trapId: string) => trapId.replace(/-\d+$/, '')
 
