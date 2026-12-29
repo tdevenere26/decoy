@@ -68,6 +68,11 @@ services:
       TARGET_PORT: "22"
       LISTEN_PORT: "22"
       RECORDINGS_RETENTION: ${EVENTS_RETENTION:-PT0S}     # come per gli eventi (RS15); PT0S = spenta
+      # Nelle registrazioni gli honeytoken restano leggibili, ogni altra credenziale è nascosta (RS17)
+      HT01_DB_PASSWORD: ${HT01_DB_PASSWORD:-}
+      HT02_CI_DB_PASSWORD: ${HT02_CI_DB_PASSWORD:-}
+      HT03_SSH_DB_PASSWORD: ${HT03_SSH_DB_PASSWORD:-}
+      HT04_SSH_PASSWORD: ${HT04_SSH_PASSWORD:-}
     volumes:
       - recordings:/recordings            # scritto SOLO qui; nessuna esca lo monta
       - proxy-hostkey:/var/lib/ssh-proxy

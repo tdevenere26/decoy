@@ -1,5 +1,6 @@
 package it.poliba.decoy.sshproxy;
 
+import it.poliba.decoy.common.CredentialText;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Predicate;
 import org.apache.sshd.client.channel.ClientChannelEvent;
 import org.apache.sshd.client.channel.PtyCapableChannelSession;
 import org.apache.sshd.client.session.ClientSession;
@@ -57,6 +59,7 @@ final class ProxyCommand implements Command {
     private final Duration timeout;
     private final String command; // null = shell interattiva
     private final SessionEvents events;
+    private final Predicate<String> honeytoken;
 
     private InputStream in;
     private OutputStream out;
@@ -67,11 +70,13 @@ final class ProxyCommand implements Command {
     private volatile LiveTranscript live;
     private volatile boolean destroyed;
 
-    ProxyCommand(Path recordingsDir, Duration timeout, String command, SessionEvents events) {
+    ProxyCommand(Path recordingsDir, Duration timeout, String command, SessionEvents events,
+            Predicate<String> honeytoken) {
         this.recordingsDir = recordingsDir;
         this.timeout = timeout;
         this.command = command;
         this.events = events;
+        this.honeytoken = honeytoken;
     }
 
     @Override public void setInputStream(InputStream in) { this.in = in; }
@@ -105,13 +110,15 @@ final class ProxyCommand implements Command {
             UUID sessionId = UUID.randomUUID();
             Path recording = recordingsDir.resolve(sessionId + ".cast");
             live = new LiveTranscript(
-                    (stream, seq, text) -> events.stream(session, recording, stream, seq, text), LIVE_TIMER);
+                    (stream, seq, text) -> events.stream(session, recording, stream, seq, text), LIVE_TIMER,
+                    honeytoken);
             recorder = AsciicastWriter.create(recordingsDir,
                     new SessionMetadata(sessionId, session.getUsername(),
                             hostOf(session.getClientAddress()), Instant.now().getEpochSecond(),
                             cols, rows, term, command),
-                    System::nanoTime, live);
-            events.sessionOpened(session, recorder.file(), command, pty);
+                    System::nanoTime, live, honeytoken);
+            events.sessionOpened(session, recorder.file(),
+                    command == null ? null : CredentialText.hide(command, honeytoken), pty);
 
             PtyCapableChannelSession ch = command == null
                     ? target.createShellChannel()

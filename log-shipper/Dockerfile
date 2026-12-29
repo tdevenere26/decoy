@@ -5,3 +5,5 @@
 # suo volume di stato.
 FROM fluent/fluent-bit:5.2.2
 COPY fluent-bit.conf /fluent-bit/etc/fluent-bit.conf
+# cartella dei plugin (RF2): Fluent Bit non parte se la ricerca non trova nessun file
+COPY plugins/ /fluent-bit/etc/plugins/

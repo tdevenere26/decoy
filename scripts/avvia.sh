@@ -26,6 +26,10 @@ MSG
 esac
 
 [[ -e .env ]] || bash scripts/genera-env.sh
-docker compose -f docker-compose.yml -f compose.dashboard.yml up -d --build
+source scripts/plugin.sh
+plugin_tokens .env
+files=(-f docker-compose.yml -f compose.dashboard.yml)
+while IFS= read -r f; do files+=(-f "$f"); done < <(plugin_compose_files)
+docker compose "${files[@]}" up -d --build
 port=$(grep -E '^DASHBOARD_PORT=' .env | cut -d= -f2 || true)
 echo "Laboratorio avviato. Dashboard: http://127.0.0.1:${port:-3000}"

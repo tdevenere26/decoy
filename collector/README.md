@@ -111,5 +111,5 @@ scoperti solo i tagli degli eventi arrivati dopo l'ultima ancora.
 ancorati, e il resto si verifica ancora. `PT0S`, il valore di base, non cancella nulla.
 
 ## Aggiungere un tipo di trappola (RF2)
-Una classe che implementa `LogAdapter`, una riga in `traps.yaml` e il token della sorgente in
-`application.properties`. Schema SQL e schema evento non cambiano (`NewTrapTypeIntegrationTest`).
+Una classe che implementa `LogAdapter` e una cartella in `traps/`, senza modificare file esistenti: vedi
+[traps/README.md](../traps/README.md). Schema SQL e schema evento non cambiano (`NewTrapTypeIntegrationTest`).

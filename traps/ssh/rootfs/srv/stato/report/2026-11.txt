@@ -1,0 +1,4 @@
+Backup di novembre 2026
+eseguiti   23
+falliti     0
+sospesi     7   (spazio insufficiente su /srv, dal 24/11)

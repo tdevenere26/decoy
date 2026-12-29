@@ -5,19 +5,25 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Token delle sorgenti (RS3): uno per trappola, nel database solo come impronta SHA-256.
+ *
+ * <p>Una trappola aggiunta come plugin (RF2) non è nella configurazione: il suo token arriva dalla
+ * variabile {@code COLLECTOR_TOKEN_<TIPO>}, per esempio COLLECTOR_TOKEN_FTP.
  *
  * <p>All'avvio i token della configurazione sostituiscono quelli salvati: un token tolto dal
  * .env smette subito di funzionare.
@@ -31,17 +37,23 @@ public class TokenRegistry implements ApplicationRunner {
 
     private final JdbcClient db;
     private final Map<String, String> tokens;
+    private final Environment env;
 
-    public TokenRegistry(JdbcClient db, CollectorProperties props) {
+    public TokenRegistry(JdbcClient db, CollectorProperties props, Environment env) {
         this.db = db;
         this.tokens = props.tokens();
+        this.env = env;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
         db.sql("DELETE FROM trap_tokens").update();
-        for (Map.Entry<String, String> t : tokens.entrySet()) {
+        Map<String, String> all = new TreeMap<>(tokens);
+        db.sql("SELECT trap_id, trap_type FROM traps").query((rs, i) -> new Source(rs.getString(1), rs.getString(2))).list()
+                .forEach(s -> all.computeIfAbsent(s.trapId(),
+                        id -> env.getProperty("COLLECTOR_TOKEN_" + s.trapType().toUpperCase(Locale.ROOT))));
+        for (Map.Entry<String, String> t : all.entrySet()) {
             String trapId = t.getKey();
             String token = t.getValue();
             if (token == null || token.isBlank()) {

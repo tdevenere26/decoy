@@ -49,4 +49,10 @@ try '28.1.0|Docker Desktop|name=seccomp,profile=unconfined ' si "Docker Desktop:
 try '27.5.1|Docker Desktop|name=seccomp ' no "Docker Engine 27: non parte niente"
 [[ -s "$T/repo/.env" ]] && ok "il .env mancante viene creato" || fail "il .env non è stato creato"
 
+echo "== Una trappola aggiunta come plugin parte con le altre (RF2)"
+mkdir -p "$T/repo/traps/ftp"; cp tests/plugin/traps/ftp/compose.yml "$T/repo/traps/ftp/"
+try '28.1.0|Docker Desktop|name=seccomp ' si "con il plugin si avvia"
+[[ "$(cat "$T/log")" == *"-f traps/ftp/compose.yml up"* ]] && ok "il suo file Compose è incluso da solo" || fail "file del plugin non incluso: $(cat "$T/log")"
+grep -qE '^COLLECTOR_TOKEN_FTP=[0-9a-f]{48}$' "$T/repo/.env" && ok "il suo token è nel .env" || fail "token del plugin mancante"
+
 [[ "$FAIL" == 0 ]] && echo "PASS" || { echo "FALLITO"; exit 1; }

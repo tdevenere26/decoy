@@ -34,6 +34,8 @@ on:
       - tests/e2e/raccolta-eventi.sh
       - tests/e2e/correlazione.sh
       - tests/e2e/dashboard.sh
+      - tests/e2e/nuova-trappola.sh
+      - tests/plugin/**
       - log-shipper/**
       - compose.dashboard.yml  # la prova di confinamento copre anche API e dashboard
       - api/**
@@ -183,3 +185,8 @@ jobs:
       - name: API e dashboard (login, sola lettura, ruolo api_ro anche su un database già esistente)
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: bash tests/e2e/dashboard.sh
+
+      # RF2: un plugin di prova (server FTP) aggiunto senza modificare file esistenti
+      - name: Trappola nuova come plugin
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: bash tests/e2e/nuova-trappola.sh
