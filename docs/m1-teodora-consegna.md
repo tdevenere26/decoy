@@ -155,10 +155,11 @@ Cosa dimostra ogni prova:
 ## Capitolo 7 – Limiti e sviluppi futuri
 
 1. **Comandi della shell.** Le righe digitate arrivano al collettore con Backspace e Ctrl-U già
-   applicati; il testo completato con Tab si vede nell'output, non nella riga. La copia fedele è `.cast`.
-2. **Dati digitati.** Tutto ciò che l'attaccante scrive nella shell, comprese eventuali password,
-   finisce nella registrazione: accesso al replay, conservazione e cancellazione vanno protetti (M4,
-   M3). Il mascheramento RS17 riguarda gli eventi, non il contenuto delle registrazioni.
+   applicati; il testo completato con Tab si vede nell'output, non nella riga. La registrazione completa è il file `.cast`.
+2. **Dati digitati.** Le password vere sono nascoste in eventi e registrazioni prima della scrittura
+   (RS17), ma solo nelle forme riconoscibili (`CredentialText`). Il resto di ciò che l'attaccante scrive
+   resta nella registrazione: accesso al replay, conservazione e cancellazione vanno protetti (M4, M3).
+   Se il proxy viene ucciso si perde la riga non ancora finita.
 3. **Root nell'esca** può alterare o forgiare i log della propria esca (pannello, database, Gitea):
    il token per sorgente garantisce da quale esca arriva una riga, non che sia vera. Le sessioni SSH
    sono l'eccezione: registrazione ed eventi li scrive il proxy, fuori dall'esca.
@@ -191,13 +192,13 @@ ramo indicato.
 | RF7 (honeytoken in repository, segreti, configurazione) | provato (`git-pipeline.sh`, `ssh-honeytoken.sh`) |
 | RF19 (pipeline avviata da sola) | provato: workflow eseguito dal runner (`git-pipeline.sh`, catena C) |
 | RF26 (ambiente credibile) | provato (`ssh-honeytoken.sh`, passo 8) |
-| RF27 (SQL injection nel login, path traversal) | provato (`web-db.sh` 2b, catena A) |
+| RF27 (vulnerabilità reali in due esche) | provato: pannello web (`web-db.sh` 2b, catena A) e sito interno dell'esca SSH (`ssh-honeytoken.sh`, punto "RF27", catena B) |
 | RF31 (comandi e output in tempo reale) | provato (`ProxyServerTest`, `raccolta-eventi.sh`) |
 | RS1, RS7 (niente Internet, confinamento) | provato (`check.sh`) |
 | RS12 (non privilegiati, non root sull'host) | provato (`hardening/check.sh`); su Linux con `userns-remap`, in CI (limite 9) |
 | RS13, RS14 (limiti, ripristino dopo ogni catena) | provato (`hardening/check.sh`, `chains.sh`) |
 | RS15 (conservazione) | provato per le registrazioni (`RecordingRetentionTest`) e per gli eventi (M3) |
-| RS17 (mascheramento) | provato per gli eventi e il log del database; registrazioni escluse (limite 2) |
+| RS17 (mascheramento) | provato per eventi, registrazioni e log del database (`ssh-recording.sh` 8, `web-db.sh`) |
 | RNF1, RNF2 | misurati: esca → database 0,3 s (`raccolta-eventi.sh`), dashboard entro 3 s (`dashboard.sh`), avvio 15 s (`chains.sh`) |
 
 ## Slide M1 (per la presentazione di gruppo)

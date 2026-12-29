@@ -1,0 +1,6 @@
+# Inventario per il controllo dei backup - non distribuire
+# host                 ruolo                    finestra di manutenzione
+db-prod.internal       gestionale               domenica 02:00-04:00
+git.corp.local         pipeline di deploy       sabato 23:00-24:00
+intranet.local         gestionale interno       domenica 04:00-05:00
+srv-backup-01          backup                   nessuna

@@ -25,6 +25,12 @@ cd "$(dirname "$0")/.."
 
 DC="docker compose"
 TRAPS=(ssh-trap db-trap web-panel git-trap)
+# le trappole aggiunte come plugin (RF2): il servizio si chiama <cartella>-trap
+source scripts/plugin.sh
+while IFS= read -r f; do
+  export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}:$f"
+  TRAPS+=("$(basename "$(dirname "$f")")-trap")
+done < <(plugin_compose_files)
 OUT="evidenze/$(date +%Y%m%d-%H%M%S)-${COMPOSE_PROJECT_NAME:-decoy}"
 mkdir -p "$OUT"
 

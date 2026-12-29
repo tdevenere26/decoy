@@ -19,6 +19,7 @@ import java.util.Map;
  *     dell'esca, per non rivelare che davanti c'è un proxy Java
  * @param connectTimeout tempo massimo per connettersi e autenticarsi sull'esca
  * @param recordingsRetention per quanto si conservano le registrazioni (RS15), zero = per sempre
+ * @param honeytokens valori che nelle registrazioni restano leggibili (RS17)
  */
 record ProxyConfig(
         int listenPort,
@@ -29,7 +30,8 @@ record ProxyConfig(
         Path hostKeyFile,
         String serverIdentification,
         Duration connectTimeout,
-        Duration recordingsRetention) {
+        Duration recordingsRetention,
+        Honeytokens honeytokens) {
 
     static ProxyConfig fromEnv(Map<String, String> env) {
         String host = env.get("TARGET_HOST");
@@ -45,7 +47,8 @@ record ProxyConfig(
                 Path.of(env.getOrDefault("HOST_KEY_FILE", "/var/lib/ssh-proxy/hostkey.pem")),
                 env.getOrDefault("SERVER_IDENTIFICATION", "OpenSSH_9.2p1 Debian-2+deb12u10"),
                 Duration.ofSeconds(number(env, "CONNECT_TIMEOUT_SECONDS", 10)),
-                period(env, "RECORDINGS_RETENTION"));
+                period(env, "RECORDINGS_RETENTION"),
+                Honeytokens.fromEnv(env));
     }
 
     /** Periodo ISO-8601, per esempio P90D; vuoto o PT0S = zero. */

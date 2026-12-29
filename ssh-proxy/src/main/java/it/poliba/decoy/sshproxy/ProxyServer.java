@@ -45,9 +45,9 @@ final class ProxyServer {
 
         // Shell e comandi exec vengono inoltrati e registrati.
         server.setShellFactory(channel ->
-                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), null, events));
+                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), null, events, config.honeytokens()));
         server.setCommandFactory((channel, cmd) ->
-                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), cmd, events));
+                new ProxyCommand(config.recordingsDir(), config.connectTimeout(), cmd, events, config.honeytokens()));
 
         // SICUREZZA: il proxy sta su due reti. Qualsiasi forwarding (porte, agent, X11) o
         // subsystem (sftp) aprirebbe un passaggio non registrato o verso la rete di gestione.

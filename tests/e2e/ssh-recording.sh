@@ -117,4 +117,23 @@ $DC exec -T ssh-proxy sh -c "grep -l '\"command\":\"id; exit 7\"' /recordings/*.
   || fail "registrazione del comando exec non trovata"
 ok "exec inoltrato (exit 7) e registrato"
 
+echo "== 8. Le credenziali vere non arrivano sul disco del proxy, gli honeytoken sì (RS17)"
+# in un terminale: la password passa due volte, come tasti digitati e come eco
+attacker sshpass -p "d3pl0y-n1ght" ssh -tt $SSH_OPTS deploy@$HOST >/dev/null 2>&1 <<'CMDS' || true
+PGPASSWORD=Vera-8841 true
+echo fine-prova-8841
+exit
+CMDS
+attacker sshpass -p "d3pl0y-n1ght" ssh $SSH_OPTS deploy@$HOST \
+  "echo ADMIN_PASSWORD=Vera-8842; echo DB_PASSWORD=$HT03_SSH_DB_PASSWORD" >/dev/null 2>&1
+sleep 1
+for f in '/recordings/*.cast' /var/log/decoy/ssh/events.jsonl; do
+  TEXT=$($DC exec -T ssh-proxy sh -c "cat $f")
+  for needle in fine-prova-8841 'PGPASSWORD=[nascosto] true' 'ADMIN_PASSWORD=[nascosto]' "DB_PASSWORD=$HT03_SSH_DB_PASSWORD"; do
+    grep -qF -- "$needle" <<<"$TEXT" || fail "manca '$needle' in $f"
+  done
+  if grep -qE 'Vera-884[12]' <<<"$TEXT"; then fail "una password vera è finita in $f"; fi
+done
+ok "password nascoste in registrazioni ed eventi; HT-03 leggibile"
+
 echo "PASS"

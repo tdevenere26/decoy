@@ -1,5 +1,6 @@
 package it.poliba.decoy.sshproxy;
 
+import it.poliba.decoy.common.CredentialText;
 import java.io.BufferedWriter;
 import java.io.Closeable;
 import java.io.IOException;
@@ -7,10 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -18,8 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Il file ha una riga di intestazione JSON e poi una riga per evento: {@code [secondi, tipo,
  * dati]}, dove tipo è "o" (output verso l'attaccante), "i" (input digitato dall'attaccante) o "r"
- * (ridimensionamento del terminale). Ogni evento viene scritto e svuotato su disco subito, così
- * anche se il proxy viene interrotto la registrazione fino a quel momento esiste.
+ * (ridimensionamento del terminale). Ogni riga finita viene scritta e svuotata su disco subito, così
+ * anche se il proxy viene interrotto la registrazione fino a quel momento esiste. La riga ancora
+ * aperta aspetta in {@link RecordingBuffer}: sul disco non arrivano credenziali vere (RS17).
  *
  * <p>Il nome del file è l'UUID della sessione: lo username è scelto dall'attaccante e non deve mai
  * finire in un percorso (potrebbe contenere "../").
@@ -38,13 +42,21 @@ final class AsciicastWriter implements Closeable {
     private final Utf8StreamDecoder outputDecoder = new Utf8StreamDecoder();
     private final Utf8StreamDecoder errorDecoder = new Utf8StreamDecoder();
     private final LiveTranscript live;
+    private final PasswordPrompt prompt = new PasswordPrompt();
+    private final RecordingBuffer buffer;
+    private boolean lineStarted;
+    private boolean secret;
+    private boolean closed;
 
-    private AsciicastWriter(Path file, BufferedWriter out, LongSupplier nanoClock, LiveTranscript live) {
+    private AsciicastWriter(Path file, BufferedWriter out, LongSupplier nanoClock, LiveTranscript live,
+            Predicate<String> honeytoken) {
         this.file = file;
         this.out = out;
         this.nanoClock = nanoClock;
         this.startNanos = nanoClock.getAsLong();
         this.live = live;
+        this.buffer = new RecordingBuffer(
+                (seconds, type, data) -> writeLine(List.of(seconds, type, data)), honeytoken);
     }
 
     /**
@@ -55,23 +67,25 @@ final class AsciicastWriter implements Closeable {
      */
     static AsciicastWriter create(Path dir, SessionMetadata meta, LongSupplier nanoClock)
             throws IOException {
-        return create(dir, meta, nanoClock, null);
+        return create(dir, meta, nanoClock, null, Honeytokens.NONE);
     }
 
     /**
      * Come {@link #create(Path, SessionMetadata, LongSupplier)}, e in più passa il testo decodificato
      * di input e output alla trascrizione dal vivo (RF31), se non è null.
+     *
+     * @param honeytoken valori che restano leggibili
      */
     static AsciicastWriter create(Path dir, SessionMetadata meta, LongSupplier nanoClock,
-            LiveTranscript live) throws IOException {
+            LiveTranscript live, Predicate<String> honeytoken) throws IOException {
         Path file = dir.resolve(meta.sessionId() + ".cast");
         BufferedWriter out =
                 Files.newBufferedWriter(
                         file, StandardCharsets.UTF_8,
                         StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-        AsciicastWriter w = new AsciicastWriter(file, out, nanoClock, live);
+        AsciicastWriter w = new AsciicastWriter(file, out, nanoClock, live, honeytoken);
         try {
-            w.writeLine(header(meta));
+            w.writeLine(header(meta, honeytoken));
         } catch (IOException | RuntimeException e) {
             out.close();
             throw e;
@@ -79,7 +93,7 @@ final class AsciicastWriter implements Closeable {
         return w;
     }
 
-    private static Map<String, Object> header(SessionMetadata meta) {
+    private static Map<String, Object> header(SessionMetadata meta, Predicate<String> honeytoken) {
         Map<String, Object> env = new LinkedHashMap<>();
         env.put("SHELL", "/bin/bash");
         if (meta.term() != null) {
@@ -93,7 +107,7 @@ final class AsciicastWriter implements Closeable {
         h.put("title", meta.username() + "@" + meta.clientAddress() + " " + meta.sessionId());
         h.put("env", env);
         if (meta.command() != null) {
-            h.put("command", meta.command());
+            h.put("command", CredentialText.hide(meta.command(), honeytoken));
         }
         return h;
     }
@@ -107,7 +121,7 @@ final class AsciicastWriter implements Closeable {
         if (live != null) {
             live.output(text);
         }
-        event("o", text);
+        outputEvent(buffer.output, text);
     }
 
     /**
@@ -119,27 +133,53 @@ final class AsciicastWriter implements Closeable {
         if (live != null) {
             live.output(text);
         }
-        event("o", text);
+        outputEvent(buffer.error, text);
     }
 
     synchronized void input(byte[] buf, int off, int len) throws IOException {
         String text = inputDecoder.decode(buf, off, len);
+        if (text.isEmpty()) {
+            return;
+        }
         if (live != null) {
             live.input(text);
         }
-        event("i", text);
+        buffer.add(seconds(), buffer.input, "i", text, typedSecrets(text));
     }
 
     synchronized void resize(int cols, int rows) throws IOException {
-        event("r", cols + "x" + rows);
+        buffer.add(seconds(), "r", cols + "x" + rows);
     }
 
-    private void event(String type, String data) throws IOException {
-        if (data.isEmpty()) {
+    private void outputEvent(RecordingBuffer.Channel channel, String text) throws IOException {
+        if (text.isEmpty()) {
             return;
         }
-        double seconds = (nanoClock.getAsLong() - startNanos) / 1_000_000_000.0;
-        writeLine(List.of(seconds, type, data));
+        prompt.output(text);
+        buffer.add(seconds(), channel, "o", text, new BitSet());
+    }
+
+    /** I caratteri digitati in risposta a una richiesta di password. */
+    private BitSet typedSecrets(String text) {
+        BitSet hidden = new BitSet();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            boolean end = c == '\r' || c == '\n';
+            if (!lineStarted) {
+                lineStarted = true;
+                secret = prompt.isAsking();
+            }
+            hidden.set(i, secret && !end);
+            if (end || c == '\u0003') { // Invio o Ctrl-C
+                lineStarted = false;
+                prompt.answered();
+            }
+        }
+        return hidden;
+    }
+
+    private double seconds() {
+        return (nanoClock.getAsLong() - startNanos) / 1_000_000_000.0;
     }
 
     private void writeLine(Object value) throws IOException {
@@ -152,6 +192,13 @@ final class AsciicastWriter implements Closeable {
 
     @Override
     public synchronized void close() throws IOException {
-        out.close();
+        if (!closed) {
+            closed = true;
+            try {
+                buffer.flush();
+            } finally {
+                out.close();
+            }
+        }
     }
 }

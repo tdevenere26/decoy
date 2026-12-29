@@ -1,8 +1,11 @@
 package it.poliba.decoy.sshproxy;
 
+import it.poliba.decoy.common.CredentialText;
+import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -13,16 +16,17 @@ import java.util.regex.Pattern;
  *   <li><b>input</b>: una riga per evento, quando l'attaccante preme Invio. Si applicano Backspace
  *       e Ctrl-U, si scartano le sequenze di escape (frecce, tasti funzione) e la riga annullata
  *       con Ctrl-C. Il completamento con Tab avviene nell'esca: il testo completato si vede
- *       nell'output, la registrazione .cast resta la copia fedele di tutto.
- *   <li><b>output</b>: raccolto e inviato ogni {@link #FLUSH_MILLIS} ms, prima di ogni riga di
- *       input e alla chiusura, in pezzi di al massimo {@link #CHUNK} caratteri: niente viene
- *       tagliato, un output lungo diventa più eventi consecutivi.
+ *       nell'output, la registrazione .cast contiene tutti i tasti.
+ *   <li><b>output</b>: le righe finite partono ogni {@link #FLUSH_MILLIS} ms; quella ancora aperta
+ *       (di solito il prompt, o l'eco di ciò che si sta digitando) prima della riga di input successiva
+ *       e alla chiusura. Pezzi di al massimo {@link #CHUNK} caratteri: niente viene tagliato.
  * </ul>
  * Ogni evento ha un numero progressivo ({@code seq}) unico nella sessione, così l'ordine tra
  * input e output si ricostruisce anche se gli eventi arrivano al collettore in blocchi.
  *
  * <p>La riga digitata dopo una richiesta di password ("Password:", "[sudo] password for…",
- * "passphrase…:") non viene mai scritta: al suo posto c'è {@link #MASK}.
+ * "passphrase…:") non viene mai scritta: al suo posto c'è {@link #MASK}. Lo stesso vale per le
+ * credenziali dentro un comando o una risposta ({@link CredentialText}), tranne gli honeytoken (RS17).
  *
  * <p>{@link #CHUNK} vale 2000 perché nel file degli eventi Jackson scrive i caratteri di controllo
  * come {@code \u001b} (6 caratteri): anche un output fatto solo di sequenze ANSI resta sotto il
@@ -32,12 +36,8 @@ final class LiveTranscript {
 
     static final int CHUNK = 2000;
     static final long FLUSH_MILLIS = 500;
-    static final String MASK = "[nascosto]";
-    /** Testo dopo l'ultimo "a capo" dell'output che fa nascondere la riga seguente. */
-    private static final Pattern PASSWORD_PROMPT = Pattern.compile(
-            "(?i)(password|passphrase|passwd|parola d'ordine)[^\\n]{0,80}:\\s*$");
-    private static final Pattern ANSI = Pattern.compile("\u001b\\[[0-?]*[ -/]*[@-~]|\u001b[@-_]");
-    private static final int TAIL = 200;
+    static final String MASK = CredentialText.MASK;
+    private static final Pattern VALUE_REST = Pattern.compile("^[^\\s'\"]+");
 
     /** Dove vanno gli eventi: stream ("input" o "output"), numero progressivo, testo. */
     interface Sink {
@@ -47,22 +47,26 @@ final class LiveTranscript {
     private final Sink sink;
     private final StringBuilder line = new StringBuilder();
     private final StringBuilder output = new StringBuilder();
-    private final StringBuilder tail = new StringBuilder();
+    private final PasswordPrompt prompt = new PasswordPrompt();
+    private final Predicate<String> honeytoken;
     private final ScheduledFuture<?> ticker;
     private long seq;
     private int escape; // 0 = testo, 1 = dopo ESC, 2 = dentro "ESC [ ...", 3 = dopo "ESC O"
     private boolean secret;
     private boolean lineStarted;
     private boolean closed;
+    private boolean secretCut; // l'ultimo output inviato finiva dentro una credenziale
 
     /**
      * @param timer se non è null, invia l'output raccolto ogni {@link #FLUSH_MILLIS} ms (nei test
-     *     si passa null e si chiama {@link #flushOutput()} a mano)
+     *     si passa null)
+     * @param honeytoken valori che restano leggibili
      */
-    LiveTranscript(Sink sink, ScheduledExecutorService timer) {
+    LiveTranscript(Sink sink, ScheduledExecutorService timer, Predicate<String> honeytoken) {
         this.sink = sink;
+        this.honeytoken = honeytoken;
         this.ticker = timer == null ? null
-                : timer.scheduleWithFixedDelay(this::flushOutput, FLUSH_MILLIS, FLUSH_MILLIS,
+                : timer.scheduleWithFixedDelay(this::flushLines, FLUSH_MILLIS, FLUSH_MILLIS,
                         TimeUnit.MILLISECONDS);
     }
 
@@ -72,13 +76,9 @@ final class LiveTranscript {
             return;
         }
         output.append(text);
-        tail.append(text);
-        if (tail.length() > TAIL) {
-            tail.delete(0, tail.length() - TAIL);
-        }
+        prompt.output(text);
         while (output.length() >= CHUNK) {
-            emit("output", output.substring(0, CHUNK));
-            output.delete(0, CHUNK);
+            emitOutput(CHUNK);
         }
     }
 
@@ -123,11 +123,24 @@ final class LiveTranscript {
         }
     }
 
-    /** Invia l'output raccolto finora (chiamato dal timer, prima dell'input e alla chiusura). */
-    synchronized void flushOutput() {
-        if (!output.isEmpty()) {
-            emit("output", output.toString());
-            output.setLength(0);
+    /** Invia le righe di output finite. Quella aperta aspetta: potrebbe contenere mezza password. */
+    private synchronized void flushLines() {
+        emitOutput(output.lastIndexOf("\n") + 1);
+    }
+
+    private void emitOutput(int length) {
+        if (length == 0) {
+            return;
+        }
+        String text = output.substring(0, length);
+        output.delete(0, length);
+        if (secretCut) { // la password era a cavallo di due pezzi: la maschera c'è già
+            text = VALUE_REST.matcher(text).replaceFirst("");
+        }
+        List<CredentialText.Range> found = CredentialText.find(text, honeytoken);
+        secretCut = !found.isEmpty() && found.getLast().end() == text.length();
+        if (!text.isEmpty()) {
+            emit("output", CredentialText.hide(text, honeytoken));
         }
     }
 
@@ -136,9 +149,9 @@ final class LiveTranscript {
         if (closed) {
             return;
         }
-        flushOutput();
+        emitOutput(output.length());
         if (lineStarted && (secret || !line.isEmpty())) {
-            emit("input", secret ? MASK : line.toString());
+            emit("input", typed());
         }
         closed = true;
         if (ticker != null) {
@@ -152,16 +165,15 @@ final class LiveTranscript {
         }
         line.append(c);
         if (!secret && line.length() >= CHUNK) { // riga lunghissima: va in più pezzi
-            emit("input", line.toString());
+            emit("input", typed());
             line.setLength(0);
         }
     }
 
     private void startLine() {
         lineStarted = true;
-        flushOutput(); // l'output che precede il comando (prompt, output del comando prima)
-        String lastLine = tail.substring(tail.lastIndexOf("\n") + 1);
-        secret = PASSWORD_PROMPT.matcher(ANSI.matcher(lastLine).replaceAll("")).find();
+        emitOutput(output.length()); // ciò che precede il comando (prompt, output del comando prima)
+        secret = prompt.isAsking();
     }
 
     private void endLine() {
@@ -169,10 +181,14 @@ final class LiveTranscript {
             startLine(); // Invio su riga vuota: anche una password vuota resta nascosta
         }
         if (secret || !line.isEmpty()) {
-            emit("input", secret ? MASK : line.toString());
+            emit("input", typed());
         }
         resetLine();
-        tail.setLength(0);
+        prompt.answered();
+    }
+
+    private String typed() {
+        return secret ? MASK : CredentialText.hide(line.toString(), honeytoken);
     }
 
     private void resetLine() {

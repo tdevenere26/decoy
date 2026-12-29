@@ -65,7 +65,7 @@ class ProxyServerTest {
         ProxyConfig cfg = new ProxyConfig(
                 0, "127.0.0.1", target.port(), recordings, logs.resolve("events.jsonl"),
                 keys.resolve("hostkey.pem"),
-                "OpenSSH_9.2p1 Debian-2+deb12u10", Duration.ofSeconds(5), Duration.ZERO);
+                "OpenSSH_9.2p1 Debian-2+deb12u10", Duration.ofSeconds(5), Duration.ZERO, new Honeytokens(java.util.List.of("Honey-1234")));
         proxyToTarget = ProxyServer.createTargetClient();
         CoreModuleProperties.NIO_WORKERS.set(proxyToTarget, 1);
         proxyToTarget.start();
@@ -463,7 +463,7 @@ class ProxyServerTest {
     @Test
     void ilSegnaleDiVitaSmetteConLEsca() throws Exception {
         ProxyConfig cfg = new ProxyConfig(0, "127.0.0.1", target.port(), recordings, logs.resolve("vita.jsonl"),
-                keys.resolve("hostkey.pem"), "x", Duration.ofSeconds(2), Duration.ZERO);
+                keys.resolve("hostkey.pem"), "x", Duration.ofSeconds(2), Duration.ZERO, new Honeytokens(java.util.List.of("Honey-1234")));
         TargetHeartbeat h = new TargetHeartbeat(cfg, new SessionEvents(cfg.eventsFile(), java.time.Clock.systemUTC()));
         assertTrue(h.beat());
         target.close();

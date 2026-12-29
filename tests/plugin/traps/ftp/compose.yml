@@ -1,0 +1,33 @@
+# Trappola FTP: il servizio e i suoi agganci. I percorsi partono dalla cartella del repository.
+services:
+  ftp-trap:
+    build: traps/ftp
+    image: decoy/ftp-trap
+    hostname: archivio
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - ftp-logs:/var/log/decoy/ftp
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 50
+    networks:
+      decoy-net:
+        aliases: [archivio.corp.local]
+
+  log-shipper:
+    environment:
+      COLLECTOR_TOKEN_FTP: ${COLLECTOR_TOKEN_FTP:-}
+    volumes:
+      - ftp-logs:/logs/ftp:ro
+      - ./traps/ftp/fluent-bit.conf:/fluent-bit/etc/plugins/ftp.conf:ro
+
+  collector:
+    environment:
+      COLLECTOR_TOKEN_FTP: ${COLLECTOR_TOKEN_FTP:-}
+    volumes:
+      - ./traps/ftp/trap.yaml:/app/traps.d/ftp.yaml:ro
+
+volumes:
+  ftp-logs:

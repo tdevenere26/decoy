@@ -29,9 +29,15 @@ COPY entrypoint.sh /usr/local/sbin/entrypoint.sh
 # decoy-net sarebbe una porta dell'esca raggiungibile senza passare dal proxy che registra. cron ignora i
 # file che altri possono scrivere. La cartella dei crontab si può attraversare: con no-new-privileges il
 # programma "crontab" non ha il suo gruppo, e senza questo "crontab -l" darebbe un errore.
+#
+# RF27, VULNERABILITÀ VOLUTA: in stato.conf manca la barra finale di "location /report", quindi
+# /report../altro esce dalla cartella dei report (path traversal, CWE-22). Chi è nell'esca legge così i file
+# di www-data in /srv/stato/riservato, che i permessi gli negano. Tutto resta dentro il container. Il
+# commento sta qui e non in stato.conf perché l'attaccante può leggere quel file.
 RUN chmod 0755 /usr/local/sbin/entrypoint.sh \
  && rm -f /etc/nginx/sites-enabled/default \
  && chmod 0644 /etc/cron.d/* \
+ && chown -R root:www-data /srv/stato/riservato && chmod 0750 /srv/stato/riservato && chmod 0640 /srv/stato/riservato/* \
  && chmod 1731 /var/spool/cron/crontabs
 
 EXPOSE 22

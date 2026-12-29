@@ -14,6 +14,18 @@
   <name>Decoy - proxy SSH</name>
 
   <dependencies>
+    <!-- Solo CredentialText (RS17): il controllo dello schema evento qui non serve -->
+    <dependency>
+      <groupId>it.poliba.decoy</groupId>
+      <artifactId>common</artifactId>
+      <version>${project.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>com.networknt</groupId>
+          <artifactId>json-schema-validator</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <dependency>
       <groupId>org.apache.sshd</groupId>
       <artifactId>sshd-core</artifactId>
