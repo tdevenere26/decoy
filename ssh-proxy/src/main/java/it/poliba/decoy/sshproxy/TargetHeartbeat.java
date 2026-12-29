@@ -34,6 +34,9 @@ final class TargetHeartbeat {
     /** true se l'esca ha risposto e il segnale è stato scritto. */
     boolean beat() {
         int timeout = (int) config.connectTimeout().toMillis();
+        // In chiaro per forza: legge solo la riga di presentazione, che SSH manda prima di cifrare. Non
+        // invia niente e non passa credenziali.
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(config.targetHost(), config.targetPort()), timeout);
             s.setSoTimeout(timeout);

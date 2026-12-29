@@ -8,9 +8,11 @@ paths = [
   '''^collector/src/test/resources/log-reali/''',
 ]
 # Valori esatti di prova scritti fuori da .env.example: l'utente deploy dell'esca SSH, che la catena C
-# usa per entrare (scenarios/C-pipeline.yaml), e l'honeytoken delle prove del collettore.
-# Solo questi due: qualunque altro valore negli stessi file viene ancora segnalato.
+# usa per entrare (scenarios/C-pipeline.yaml), l'honeytoken delle prove del collettore e la credenziale
+# inventata con cui CredentialMaskTest controlla che una password in "curl -u" venga nascosta.
+# Solo questi tre: qualunque altro valore negli stessi file viene ancora segnalato.
 regexes = [
   '''^d3pl0y-n1ght$''',
   '''^col-ht04-prova$''',
+  '''^mario:Vera123$''',
 ]
