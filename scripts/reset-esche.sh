@@ -28,7 +28,10 @@ TRAPS=(ssh-trap db-trap web-panel git-trap)
 # le trappole aggiunte come plugin (RF2): il servizio si chiama <cartella>-trap
 source scripts/plugin.sh
 while IFS= read -r f; do
-  export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}:$f"
+  # non due volte: se chi chiama l'ha già messo in COMPOSE_FILE, alcune versioni di Compose si fermano
+  if [[ ":${COMPOSE_FILE:-}:" != *":$f:"* ]]; then
+    export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}:$f"
+  fi
   TRAPS+=("$(basename "$(dirname "$f")")-trap")
 done < <(plugin_compose_files)
 OUT="evidenze/$(date +%Y%m%d-%H%M%S)-${COMPOSE_PROJECT_NAME:-decoy}"
