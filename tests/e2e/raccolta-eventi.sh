@@ -209,6 +209,19 @@ local_after=$(events_sql "SELECT count(*) FROM events WHERE trap_id = 'git-01' A
 [[ "$local_after" == "$local_before" ]] || fail "la preparazione di Gitea ha prodotto eventi ($local_before -> $local_after)"
 ok "riga scritta a collettore spento ancora nel log dopo la ricreazione, arrivata una volta; nessun evento dalla preparazione"
 
+echo "== 5c. Lo stato delle esche: attive senza traffico, ferme quando si spengono (RF12)"
+status() { events_sql "SELECT string_agg(trap_id, ',' ORDER BY trap_id) FROM traps WHERE status = '$1'"; }
+for i in $(seq 1 25); do [[ "$(status running)" == 'db-01,git-01,ssh-01,web-01' ]] && break; sleep 2; done
+[[ "$(status running)" == 'db-01,git-01,ssh-01,web-01' ]] || fail "esche accese ma non tutte attive: $(status running)"
+$DC stop web-panel ssh-trap db-trap git-trap >/dev/null
+for i in $(seq 1 75); do [[ "$(status stopped)" == 'db-01,git-01,ssh-01,web-01' ]] && break; sleep 2; done
+[[ "$(status stopped)" == 'db-01,git-01,ssh-01,web-01' ]] || fail "esche spente da due minuti ancora attive: $(status running)"
+$DC start db-trap git-trap ssh-trap web-panel >/dev/null
+for i in $(seq 1 60); do [[ "$(status running)" == 'db-01,git-01,ssh-01,web-01' ]] && break; sleep 2; done
+[[ "$(status running)" == 'db-01,git-01,ssh-01,web-01' ]] || fail "esche riaccese ma non tutte attive: $(status running)"
+[[ "$(events_sql "SELECT count(*) FROM events WHERE details::text LIKE '%heartbeat%'")" == 0 ]] || fail "un segnale di vita è diventato un evento"
+ok "le quattro esche risultano attive da accese, ferme da spente e di nuovo attive; i segnali di vita non sono eventi"
+
 echo "== 6. L'attaccante non raggiunge la raccolta"
 if attacker "curl -s --max-time 5 http://collector:8080/health" >/dev/null 2>&1; then
   fail "dalla rete delle esche il collettore risponde"

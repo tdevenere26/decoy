@@ -40,10 +40,12 @@ public class IngestService {
     private final TechniqueMap techniques;
     private final HoneytokenReads reads;
     private final HoneytokenLinks links;
+    private final CredentialMask mask;
     private final int maxLineChars;
 
     public IngestService(List<LogAdapter> adapters, EventSchema schema, EventStore store,
-            CollectorProperties props, TechniqueMap techniques, HoneytokenReads reads, HoneytokenLinks links) {
+            CollectorProperties props, TechniqueMap techniques, HoneytokenReads reads, HoneytokenLinks links,
+            CredentialMask mask) {
         for (LogAdapter a : adapters) {
             if (this.adapters.put(a.trapType(), a) != null) {
                 throw new IllegalStateException("due adattatori per il tipo " + a.trapType());
@@ -54,6 +56,7 @@ public class IngestService {
         this.techniques = techniques;
         this.reads = reads;
         this.links = links;
+        this.mask = mask;
         this.maxLineChars = props.maxLineChars();
     }
 
@@ -89,6 +92,9 @@ public class IngestService {
             } else {
                 ignored++;
             }
+        }
+        if (accepted + duplicates + ignored > 0) {
+            store.signal(source.trapId());
         }
         if (accepted > 0) {
             store.touch(source.trapId());
@@ -131,6 +137,7 @@ public class IngestService {
         HoneytokenReads.mark(e, source.trapType(), places); // prima: la sua tecnica vale più di quella del tipo
         techniques.apply(e);
         links.mark(e); // dopo: aprire un link non è T1078, la tecnica degli altri usi di honeytoken
+        mask.apply(e); // per ultima: chi riconosce le letture deve vedere il comando intero
         List<String> errors = schema.validate(e);
         if (!errors.isEmpty()) {
             // solo i campi sbagliati: il messaggio della libreria può ripetere il valore

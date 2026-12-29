@@ -38,6 +38,8 @@ public class SchemaUpgrade implements ApplicationRunner {
                     + "ADD CONSTRAINT traps_trap_type_formato CHECK (trap_type ~ '^[a-z][a-z0-9]{1,9}$')").update();
             LOG.info("database eventi aggiornato: ammessi tipi di trappola nuovi");
         }
+        // il segnale di vita delle trappole (RF12)
+        db.sql("ALTER TABLE traps ADD COLUMN IF NOT EXISTS last_signal timestamptz").update();
         // HT-04 (RF4) è arrivato dopo: senza la riga nel catalogo il suo uso verrebbe respinto
         if (db.sql("INSERT INTO honeytokens(honeytoken_id, type, placed_in) VALUES "
                 + "('HT-04', 'credenziale', 'web-01:/documenti/accesso-server-backup.txt') ON CONFLICT DO NOTHING")

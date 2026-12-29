@@ -58,16 +58,49 @@ public class EventStore {
                         fp == null || fp.isNull() ? null : fp.toString(),
                         payload == null || payload.isNull() ? "{}" : payload.toString())
                 .query((rs, i) -> new Inserted(rs.getLong(1), rs.getString(2))).optional();
-        row.ifPresent(r -> chain.append(r.seq(), r.canonical()));
+        row.ifPresent(r -> {
+            chain.append(r.seq(), r.canonical());
+            if (sessionId != null) {
+                advance(sessionId, text(e, "event_type"), payload == null ? null : text(payload, "state"), ts);
+            }
+        });
         return row.isPresent();
+    }
+
+    /**
+     * Stato della sessione (RF24): connessione, autenticazione, sessione attiva, poi chiusura o timeout.
+     * Le righe di una sessione arrivano dallo stesso file, quindi in ordine.
+     */
+    private void advance(String sessionId, String eventType, String state, OffsetDateTime ts) {
+        String next = switch (eventType) {
+            case "login_success", "honeytoken_used" -> "autenticazione";
+            case "ssh_session_state" -> switch (state == null ? "" : state) {
+                case "aperta" -> "sessione attiva";
+                case "terminata" -> "chiusura";
+                case "timeout" -> "timeout";
+                default -> null;
+            };
+            default -> null;
+        };
+        if (next == null) {
+            return;
+        }
+        boolean ended = next.equals("chiusura") || next.equals("timeout");
+        db.sql("UPDATE sessions SET state_ = ?, ended_at = CASE WHEN ? THEN ?::timestamptz END WHERE session_id = ?")
+                .params(next, ended, ts, sessionId).update();
     }
 
     private record Inserted(long seq, String canonical) {
     }
 
-    /** Ultimo evento ricevuto dalla trappola: dice che la sorgente è viva. */
+    /** Ultimo evento ricevuto dalla trappola. */
     public void touch(String trapId) {
-        db.sql("UPDATE traps SET last_seen = now(), status = 'running' WHERE trap_id = ?").param(trapId).update();
+        db.sql("UPDATE traps SET last_seen = now() WHERE trap_id = ?").param(trapId).update();
+    }
+
+    /** Dalla trappola è arrivata almeno una riga, anche se non è un evento: è accesa e la raccolta funziona. */
+    public void signal(String trapId) {
+        db.sql("UPDATE traps SET last_signal = now(), status = 'running' WHERE trap_id = ?").param(trapId).update();
     }
 
     private static String text(JsonNode n, String field) {

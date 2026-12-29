@@ -1,4 +1,4 @@
-import '@fontsource-variable/archivo/wdth.css'
+import '@fontsource-variable/source-serif-4/opsz.css'
 import './style.css'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -16,7 +16,7 @@ function App() {
   const [page, setPage] = useState<Page>('alarms')
   const [frames, setFrames] = useState<Frame[] | null>(null)
   const [replayError, setReplayError] = useState('')
-  const alarms = usePolling<Alarm[]>('/api/alarms')
+  const alarms = usePolling<Alarm[]>('/api/alarms', 'alarms')
   const count = alarms.data?.length ?? 0
 
   useEffect(() => { document.title = count ? `(${count}) Decoy` : 'Decoy' }, [count])

@@ -8,8 +8,12 @@ export async function getJson<T>(url: string): Promise<T> {
   return r.json() as Promise<T>
 }
 
-/** Rilegge l'indirizzo ogni 2,5 secondi. data è null finché non arriva la prima risposta. */
-export function usePolling<T>(url: string): { data: T | null; error: string } {
+/**
+ * Rilegge l'indirizzo ogni 2,5 secondi. data è null finché non arriva la prima risposta.
+ * Con pushed i dati arrivano anche in push, appena cambiano (SSE, RF30): la rilettura resta come
+ * ripiego se il canale cade.
+ */
+export function usePolling<T>(url: string, pushed?: string): { data: T | null; error: string } {
   const [state, setState] = useState<{ url: string; data: T | null; error: string }>({ url, data: null, error: '' })
   useEffect(() => {
     let active = true
@@ -23,7 +27,11 @@ export function usePolling<T>(url: string): { data: T | null; error: string } {
       })
     void load()
     const timer = setInterval(load, 2500)
-    return () => { active = false; clearInterval(timer) }
-  }, [url])
+    const source = pushed ? new EventSource('/api/stream') : null
+    source?.addEventListener(pushed!, m => {
+      if (active) setState({ url, data: JSON.parse(m.data as string) as T, error: '' })
+    })
+    return () => { active = false; clearInterval(timer); source?.close() }
+  }, [url, pushed])
   return state.url === url ? state : { data: null, error: '' }
 }

@@ -14,7 +14,7 @@
   --night: #35102a;
   --night-soft: #dbb9cd;
   --night-attack: #ff8db8;
-  font: 400 16px/1.5 'Archivo Variable', system-ui, sans-serif;
+  font: 400 17px/1.5 'Source Serif 4 Variable', Georgia, serif;
   color: var(--ink);
   background: var(--ground);
 }
@@ -47,7 +47,7 @@ select { background: var(--sheet); }
 }
 .top h1 {
   display: flex; align-items: center; gap: 11px;
-  font-size: 27px; font-weight: 800; font-stretch: 122%; line-height: 1.2; letter-spacing: -0.01em;
+  font-size: 29px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em;
 }
 .top nav { display: flex; flex: 1; flex-wrap: wrap; }
 .top nav button {
@@ -77,11 +77,11 @@ select { background: var(--sheet); }
 .stage { padding: 36px 0 34px; border-top: 1px solid var(--stage-line); background: var(--stage); }
 .stage header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 24px; }
 .stage h2 {
-  font-size: 40px; font-weight: 760; font-stretch: 112%; line-height: 1.12; letter-spacing: -0.015em;
+  font-size: 42px; font-weight: 650; line-height: 1.12; letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
 }
 .stage header time, .pivot { color: var(--quiet); }
-.story { margin-top: 12px; max-width: 78ch; font-size: 19px; text-wrap: pretty; }
+.story { margin-top: 12px; max-width: 92ch; font-size: 19px; text-wrap: pretty; }
 .pivot { margin-top: 4px; max-width: 88ch; text-wrap: pretty; }
 
 .track { display: grid; grid-template-columns: minmax(142px, max-content) minmax(0, 1fr); gap: 0 22px; margin: 26px 0 22px; }
@@ -124,7 +124,7 @@ select { background: var(--sheet); }
 .block { padding-block: 32px; }
 .block + .block { padding-top: 0; }
 .block:last-child { padding-bottom: 64px; }
-.block h2 { margin-bottom: 14px; font-size: 22px; font-weight: 720; font-stretch: 108%; }
+.block h2 { margin-bottom: 14px; font-size: 24px; font-weight: 650; }
 .scroll { position: relative; overflow-x: auto; padding: 8px 22px 20px; background: var(--sheet); }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 11px 16px 11px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }

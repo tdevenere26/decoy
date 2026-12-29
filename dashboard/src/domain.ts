@@ -63,6 +63,7 @@ export function lanes(trapIds: string[]): string[] {
 }
 
 const TECHNIQUES: Record<string, string> = {
+  'T1059.004': 'Comandi eseguiti nella shell',
   T1078: 'Accesso con credenziali valide',
   T1083: 'Esplorazione di file e cartelle',
   T1110: 'Tentativi di indovinare la password',
@@ -99,6 +100,14 @@ export function parse<T>(text: string | null | undefined, fallback: T): T {
   }
 }
 
+/** Gli stati di una connessione SSH (RF24); "aperta" dipende dal comando. */
+const SSH_STATES: Record<string, string> = {
+  connessione: 'Connessione SSH',
+  chiusa: 'Sessione SSH chiusa',
+  terminata: 'Connessione SSH chiusa',
+  timeout: 'Connessione SSH scaduta prima del login',
+}
+
 /** Titolo e contenuto di un evento. "code" è il testo scritto o ricevuto dall'attaccante. */
 export function describe(e: DecoyEvent): { title: string; code?: string } {
   const d = parse<Record<string, unknown>>(e.details, {})
@@ -120,8 +129,8 @@ export function describe(e: DecoyEvent): { title: string; code?: string } {
     case 'path_traversal':
       return { title: name + (d.blocked === true ? ' (bloccata)' : ''), code: s('nome') }
     case 'ssh_session_state':
-      return s('state') === 'chiusa'
-        ? { title: 'Sessione SSH chiusa' }
+      return SSH_STATES[s('state') ?? '']
+        ? { title: SSH_STATES[s('state')!] }
         : { title: s('command') ? 'Comando eseguito' : 'Sessione SSH aperta', code: s('command') }
     case 'ssh_command':
       return { title: s('source_type') === 'ssh.output' ? 'Risposta dell\'esca' : 'Digitato dall\'attaccante', code: s('text') }

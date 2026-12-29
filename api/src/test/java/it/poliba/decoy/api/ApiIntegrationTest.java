@@ -136,8 +136,25 @@ class ApiIntegrationTest {
     @Test void eventoArrivaInPush() throws Exception {
         var response = http.send(request("/api/stream").build(), HttpResponse.BodyHandlers.ofLines());
         var first = CompletableFuture.supplyAsync(
-                () -> response.body().filter(l -> l.startsWith("data:")).findFirst().orElseThrow());
+                () -> response.body().filter(l -> l.startsWith("data:") && l.contains("page_view")).findFirst().orElseThrow());
         insertEvent();
         assertTrue(first.get(3, TimeUnit.SECONDS).contains("page_view"));
+    }
+
+    @Test void allarmeNuovoArrivaInPush() throws Exception {
+        var response = http.send(request("/api/stream").build(), HttpResponse.BodyHandlers.ofLines());
+        var id = java.util.UUID.randomUUID().toString();
+        var pushed = CompletableFuture.supplyAsync(
+                () -> response.body().filter(l -> l.startsWith("data:") && l.contains(id)).findFirst().orElseThrow());
+        jdbc.execute((java.sql.Connection c) -> {
+            c.setReadOnly(false);
+            try (var st = c.prepareStatement(
+                    "INSERT INTO alarms(alarm_id, attacker_ip, path_, techniques) VALUES (?::uuid, '10.0.0.9', '[]', '[]')")) {
+                st.setString(1, id);
+                st.executeUpdate();
+            }
+            return null;
+        });
+        assertTrue(pushed.get(3, TimeUnit.SECONDS).contains("10.0.0.9"));
     }
 }

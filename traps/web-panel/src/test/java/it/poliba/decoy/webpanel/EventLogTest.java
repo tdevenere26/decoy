@@ -82,4 +82,12 @@ class EventLogTest {
         assertTrue(ev.get(0).get("user_agent_truncated").asBoolean());
         assertTrue(ev.get(1).get("user_agent") == null, "senza User-Agent il campo non c'è");
     }
+
+    @Test
+    void segnaleDiVitaSenzaIndirizzo() throws Exception {
+        new EventLog(dir.resolve("events.jsonl"), "web-panel", CLOCK).heartbeat();
+        JsonNode e = lines(dir.resolve("events.jsonl")).get(0);
+        assertEquals("web.heartbeat", e.get("type").asString());
+        assertEquals(null, e.get("src_ip"));
+    }
 }

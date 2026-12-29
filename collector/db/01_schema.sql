@@ -19,7 +19,8 @@ CREATE TABLE traps(
 	trap_id varchar(10) primary key,
 	trap_type varchar(10) not null CONSTRAINT traps_trap_type_formato CHECK (trap_type ~ '^[a-z][a-z0-9]{1,9}$'), --web, ssh, db, git... solo il formato: un tipo nuovo non cambia lo schema (RF2)
 	status varchar(10) NOT NULL DEFAULT 'stopped' CHECK (status IN ('stopped','running')),  --stopped o running
-	last_seen timestamptz 							--ultimo evento ricevuto
+	last_seen timestamptz, 							--ultimo evento ricevuto
+	last_signal timestamptz 							--ultima riga ricevuta, anche se non è un evento: dice se la trappola è viva (RF12)
 );
 
 

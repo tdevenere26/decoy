@@ -82,6 +82,8 @@ class MainTest {
              "fine":"2026-12-28T10:00:02Z","esito":"riuscita","step":[]}""";
     private static final String LOGIN = """
             {"trap_type":"ssh","mitre_technique":"T1078"}""";
+    private static final String SHELL = """
+            {"trap_type":"ssh","mitre_technique":"T1059.004"}""";
     private static final String FILE = """
             {"trap_type":"ssh","mitre_technique":"T1552.001"}""";
 
@@ -94,7 +96,7 @@ class MainTest {
 
     @Test
     void compareRestituisceZeroEIlReportSeAttesoERilevatoCoincidono() {
-        Output o = execute(collected(LOGIN + "," + FILE), "compare", VALID);
+        Output o = execute(collected(LOGIN + "," + SHELL + "," + FILE), "compare", VALID);
 
         assertEquals(Main.OK, o.code(), o.stdout());
         JsonNode report = JsonMapper.shared().readTree(o.stdout());
@@ -108,7 +110,7 @@ class MainTest {
 
     @Test
     void compareRestituisceTreSeNonCoincidono() {
-        Output o = execute(collected(LOGIN), "compare", VALID);
+        Output o = execute(collected(LOGIN + "," + SHELL), "compare", VALID);
 
         assertEquals(3, o.code());
         JsonNode missing = JsonMapper.shared().readTree(o.stdout()).get("mancanti");

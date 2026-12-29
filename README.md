@@ -13,8 +13,12 @@ Maven non va installato: si usa il wrapper `./mvnw`.
 
 ## Prima di partire: il file `.env`
 ```bash
-cp .env.example .env    # la prima volta; poi cambia le password
+bash scripts/avvia.sh        # crea il .env se manca, controlla il computer e avvia tutto
 ```
+`scripts/genera-env.sh` riempie il `.env` con valori casuali (RS8). `scripts/avvia.sh` su Linux non parte se
+manca `userns-remap` (RS12): il root di un'esca sarebbe root anche sul computer. Chi preferisce fare a mano può
+copiare `.env.example` in `.env` e cambiare le password.
+
 Il file `.env` non va su Git. **Dopo ogni `git pull` confronta il tuo `.env` con `.env.example`**:
 se sono comparse variabili nuove (per esempio quelle del database esca), aggiungile, altrimenti
 `docker compose` si ferma con il messaggio "copia .env.example in .env".

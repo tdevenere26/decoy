@@ -84,8 +84,38 @@ class SshAdapterTest {
     }
 
     @Test
-    void honeytokenFuoriCatalogoRespinto() {
-        assertThrows(BadLineException.class, () -> conHoneytoken(id -> Optional.empty()).translate(LOGIN_SVC));
+    void honeytokenRevocatoRestaUnAccessoRegistrato() {
+        ObjectNode e = conHoneytoken(id -> Optional.empty()).translate(LOGIN_SVC).orElseThrow();
+        assertEquals("login_success", e.get("event_type").asString());
+        assertTrue(e.get("honeytoken").isNull());
+        assertEquals("HT-04", e.get("payload").get("honeytoken_revoked").asString());
+    }
+
+    private static String connessione(String type, String details) {
+        return "{\"ts\":\"2026-12-28T10:00:00Z\",\"type\":\"" + type + "\",\"conn\":\"ssh-9\",\"src_ip\":\"10.89.2.5\","
+                + "\"client_version\":\"SSH-2.0-x\",\"username\":null,\"details\":" + details + "}";
+    }
+
+    @Test
+    void inizioEFineDellaConnessione() {
+        List<String> stati = List.of(connessione("ssh.connection.open", "{}"),
+                        connessione("ssh.connection.close", "{\"reason\":\"chiusura\"}"),
+                        connessione("ssh.connection.close", "{\"reason\":\"timeout\"}")).stream()
+                .map(l -> adapter.translate(l).orElseThrow().get("payload").get("state").asString()).toList();
+        assertEquals(List.of("connessione", "terminata", "timeout"), stati);
+    }
+
+    @Test
+    void ilSegnaleDiVitaNonEUnEvento() {
+        assertTrue(adapter.translate("{\"ts\":\"2026-12-28T10:00:00Z\",\"type\":\"ssh.heartbeat\"}").isEmpty());
+    }
+
+    @Test
+    void ogniComandoHaUnaTecnica() {
+        List<ObjectNode> ev = translateAll();
+        assertEquals("T1059.004", ev.get(2).get("mitre_technique").asString()); // comando
+        assertTrue(!ev.get(3).hasNonNull("mitre_technique")); // chiusura
+        assertTrue(!ev.get(5).hasNonNull("mitre_technique")); // shell appena aperta, nessun comando
     }
 
     @Test

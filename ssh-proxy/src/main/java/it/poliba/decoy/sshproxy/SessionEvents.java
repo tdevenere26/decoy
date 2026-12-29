@@ -24,6 +24,10 @@ import tools.jackson.databind.json.JsonMapper;
  * inviato al collettore (passo 8).
  *
  * <ul>
+ *   <li>{@code ssh.connection.open}: il client si è presentato, prima di qualsiasi login;
+ *   <li>{@code ssh.connection.close}: fine della connessione, con {@code reason} "chiusura" o
+ *       "timeout" (login non completato in tempo). Con gli altri eventi copre tutti gli stati di RF24;
+ *   <li>{@code ssh.heartbeat}: l'esca risponde; non è un'azione dell'attaccante ({@link TargetHeartbeat});
  *   <li>{@code ssh.auth.failed} / {@code ssh.auth.success}: tentativo di login, con lo username;
  *   <li>{@code ssh.session.open} / {@code ssh.session.close}: shell o comando, con il nome della
  *       registrazione .cast e, alla chiusura, il codice d'uscita;
@@ -49,6 +53,22 @@ final class SessionEvents {
     SessionEvents(Path file, Clock clock) {
         this.file = file;
         this.clock = clock;
+    }
+
+    void connectionOpened(ServerSession s) {
+        write("ssh.connection.open", s, null, Map.of());
+    }
+
+    void connectionClosed(ServerSession s, boolean timedOut) {
+        write("ssh.connection.close", s, s.getUsername(), Map.of("reason", timedOut ? "timeout" : "chiusura"));
+    }
+
+    /** L'esca SSH risponde: il collettore la considera attiva finché riceve questo segnale. */
+    void heartbeat() {
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("ts", Instant.now(clock).toString());
+        e.put("type", "ssh.heartbeat");
+        append(e);
     }
 
     void authFailed(ServerSession s, String username, String reason) {
@@ -92,7 +112,7 @@ final class SessionEvents {
         return s.computeAttributeIfAbsent(CONN_ID, k -> "ssh-" + UUID.randomUUID());
     }
 
-    private synchronized void write(String type, ServerSession s, String username, Map<String, ?> details) {
+    private void write(String type, ServerSession s, String username, Map<String, ?> details) {
         Map<String, Object> e = new LinkedHashMap<>();
         e.put("ts", Instant.now(clock).toString());
         e.put("type", type);
@@ -101,6 +121,10 @@ final class SessionEvents {
         e.put("client_version", limit(s.getClientVersion()));
         e.put("username", limit(username));
         e.put("details", details);
+        append(e);
+    }
+
+    private synchronized void append(Map<String, Object> e) {
         try (BufferedWriter w = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
             w.write(JSON.writeValueAsString(e));
